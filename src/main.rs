@@ -9,7 +9,7 @@ fn main() {
 
     // let input = ['a', 'b', 'c'].iter();
 
-   let input="(\r)".chars();
+   let input="(\r\nADAM\r\n)".chars();
 
    let mut l = lexer::Lexer::new(input);
    
