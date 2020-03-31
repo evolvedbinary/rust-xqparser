@@ -1,0 +1,19 @@
+use std::io::{/*BufRead,*/ BufReader};
+use std::fs::File;
+
+mod lexer;
+
+fn main() {
+
+    // let mut f = BufReader::new(File::open("/tmp/input.txt").expect("open failed"));
+
+    // let input = ['a', 'b', 'c'].iter();
+
+   let input="(\r)".chars();
+
+   let mut l = lexer::Lexer::new(input);
+   
+   while let Some(mut t) = l.next() {
+       println!("token={}", t.as_string());
+   }
+}
