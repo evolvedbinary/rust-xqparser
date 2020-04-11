@@ -5,12 +5,105 @@ use std::convert::TryInto;
 #[derive(Clone)]
 #[derive(Copy)]
 pub enum TokenType {
-    ADAM,
-    LeftParen,
-    RightParen,
-    CR,
+
+    IntergerLiteral,
+    DecimalLiteral,
+    DoubleLiteral,
+    StringLiteral,
+    URIQualifiedName,
+    BracedURILiteral,
+    PredefinedEntityRef,
+    EsapeQuot,
+    EscapeApos,
+
+
+
+    // delimiting terminal symbols https://www.w3.org/TR/xquery-31/#delimiting-token are: 
+    Space,                          // " "
+    Tab,                            // "\t"
+    CR,                     
     LF,
-    CRLF
+    CRLF,
+
+    ExclamationMark,                        // "!"
+    NotEquals,                              // "!="
+    NumberSign,                             // "#"
+    NumberSignRightParenthesis,             // "#)"
+    DollarSign,                             // "$"
+    PerecentSign,                           // "%"
+    LeftParenthesis,                        // "("
+    LeftParenthesisNumberSign,              // "(#"
+    RightParenthesis,                       // ")"
+    Asterisk,                               // "*"
+    AsteriskColon,                          // "*:"
+    PlusSign,                               // "+"
+    Comma,                                  // Comma
+    HyphenMinus,                            // "-"
+    EndComment,                             // "-->"
+    FullStop,                               // "."
+    FullStopFullStop,                       // ".."
+    Solidus,                                // "/"
+    SolidusSolidus,                         // "//"
+    SelfEndingElement,                      // "/>"
+    Colon,                                  // ":"
+    ColonAsterisk,                          // ":*"
+    ColonColon,                             // "::"
+    ColonEquals,                            // ":="
+    SemiColon,                              // ";"
+    LessThanSign,                           // "<"
+    StartComment,                           // "<!--"
+    StartCData,                             // "<![CDATA[
+    EndElement,                             // "</"
+    Precedes,                               // "<<"
+    LessThanOrEqualS,                       // "<="
+    StartPI,                                // "<?"
+    EqualS,                                 // "="
+    ArrowOperator,                          // "=>"
+    GreaterThanSign,                        // ">"
+    GreaterThanOrEqualS,                    // "<="
+    Follows,                                // ">>"
+    QuestionMark,                           // "?"
+    EndPI,                                  // "?>"
+    AttributeAbbrev,                        // "@"
+    //BracedURILiteral,                     // TODO(AR) implement this
+    LeftSquareBracket,                      // "["
+    RightSquareBracket,                     // "]"
+    EndCData,                               // "]]>"
+    EndStringConstructor,                   // "]``"
+    StartStringConstructor,                 // "``["
+    StartStringConstructorInterpolation,    // "`{"
+    LeftCurlyBracket,                       // "{"
+    VerticalLine,                           // "|"
+    StringConcatOperator,                   // "||"
+    RightCurlyBracket,                      // "}"
+    EndStringConstructorInterpolation,      // "}`"
+
+    ADAM  // TODO(AR) temp
+    
+    
+}
+
+/**
+ * https://www.w3.org/TR/REC-xml/#NT-S
+ */
+fn is_whitespace_char(c: char) -> bool {
+    c == ' ' || c == '\t' || c == '\n' || c == '\r'
+}
+
+/**
+ * https://www.w3.org/TR/xquery-31/#prod-xquery31-Digits
+ */
+fn is_digit(c: char) -> bool {
+    '0' <= c && c <= '9'
+}
+
+fn is_integer_literal(s: &str) -> bool {
+    for c in s.chars() {
+        if !is_digit(c) {
+            return false;
+        }
+    }
+    return true;
 }
 
 #[derive(Clone)]
@@ -43,7 +136,7 @@ pub struct Token {
 }
 
 impl Token {
-    pub fn as_string(&mut self) -> String {
+    pub fn as_string(&self) -> String {
         format!("[{}:{}] {:?}: {}", self.location.line, self.location.column, self._type, self.lexeme)
     }
 }
@@ -77,7 +170,7 @@ impl <I: Iterator<Item = char>> Lexer<I> {
         }
     }
 
-    fn token(&mut self, _type: TokenType, location: Option<Location>) -> Token {
+    fn token(&self, _type: TokenType, location: Option<Location>) -> Token {
         Token {
             _type: _type,
             lexeme: self.buffer[self.context.index..self.context.index+self.context.length].to_string(),
@@ -117,10 +210,14 @@ impl <I: Iterator<Item = char>> Lexer<I> {
 
         let context = &self.buffer[self.context.index..self.context.index + self.context.length];
 
+//TODO(AR) what is the best thing to do here, compare strings or chars... if chars, we can't peek ahead - but we can have a prev_char stack or similar
+
+//TODO(AR) should we implement this as a automata of some sort?
+
         let maybe_token : Option<Token> = match context {
-            "ADAM" => Some (self.token(TokenType::ADAM, None)),
-            "(" => Some(self.token(TokenType::LeftParen, None)),
-            ")" => Some(self.token(TokenType::RightParen, None)),
+            (s) if is_integer_literal(s) => Some(self.token(TokenType::IntergerLiteral, None)), 
+            " " => Some(self.token(TokenType::Space, None)),
+            "\t" => Some(self.token(TokenType::Tab, None)),
             "\r" => {
                 // peek ahead... looking for a LF!
                 let tok = match self.source.next() {
@@ -138,7 +235,10 @@ impl <I: Iterator<Item = char>> Lexer<I> {
                 let tok = Some(self.token(TokenType::LF, None));
                 self.location.new_line();  // new line!
                 tok
-            }
+            },
+            "ADAM" => Some (self.token(TokenType::ADAM, None)),
+            "(" => Some(self.token(TokenType::LeftParenthesis, None)),
+            ")" => Some(self.token(TokenType::RightParenthesis, None)),
             
             _ => None
         };
@@ -150,20 +250,6 @@ impl <I: Iterator<Item = char>> Lexer<I> {
         }
 
         maybe_token
-    }
-
-    /**
-     * https://www.w3.org/TR/REC-xml/#NT-S
-     */
-    fn is_whitespace_char(c: char) -> bool {
-        c == ' ' || c == '\t' || c == '\n' || c == '\r'
-    }
-
-    /**
-     * https://www.w3.org/TR/xquery-31/#prod-xquery31-Digits
-     */
-    fn is_digit(c: char) -> bool {
-        '0' <= c && c <= '9'
     }
 }
 
