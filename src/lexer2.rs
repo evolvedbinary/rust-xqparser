@@ -85,12 +85,17 @@ impl <I: Iterator<Item = char>> Lexer<I> {
         return (self.process_fn)(self, c);
     }
 
+    // TODO(AR) is this the most efficient way getting a single character from a string?
+    fn char_at(s: &str, offset: usize) -> Option<char> {
+        return s.chars().nth(offset);
+    }
+
     /// Reads the next character to be processed
     fn next_char(&mut self) -> Option<char> {
         if self.looked_ahead > 0 {
             // read from the lookahead
             let offset = self.buffer.len() - 1 - self.looked_ahead;
-            let maybe_c = self.buffer.chars().nth(offset);  // TODO(AR) is this the most efficient way of doing this?
+            let maybe_c = Lexer::<I>::char_at(&self.buffer, offset);  
             self.looked_ahead -= 1; // back up
             return maybe_c;
         } else {
@@ -119,6 +124,17 @@ impl <I: Iterator<Item = char>> Lexer<I> {
     fn set_looked_ahead(&mut self, looked_ahead: usize) {
         self.looked_ahead = looked_ahead;
     }
+
+    fn token_context(&mut self) -> &str {
+        &self.buffer[self.context.start()..self.context.end()]
+    }
+
+    // TODO(AR) do we need this?
+    // fn token_context_postfix(&mut self, postfix_len: usize) -> &str {
+    //     let start = self.context.end() - postfix_len;
+    //     &self.buffer[postfix_len..]
+    // }
+
 
     /// Produces the next token from the input, or None
     /// if the of the input is reached.
@@ -269,11 +285,137 @@ impl <I: Iterator<Item = char>> Lexer<I> {
         }
     }
 
-    /// Processes a DoubleLiteral.
+    /// Processes a StringLiteral.
     /// 
     /// This state starts when `c == '"' || c == '\''`.
-    fn string_literal_state(&mut self, _: char) -> Option<Token> {
-        return None //TODO(AR) implement
+    fn string_literal_state(&mut self, c: char) -> Option<Token> {
+
+        // TODO(AR) PredefinedEntityRef | CharRef | EscapeQuot | [^"&]
+        let quote_mark = c;
+                // if c == '"' {  // TODO(AR) use a constant
+                //     '"false"'
+                // } else if c == '\'' {  // TODO(AR) use a constant
+                //     true
+                // } else {
+                //     panic!("String literal must start with ''' or '\"' but found: {}", c);
+                // }
+
+        let mut prev_quote = false;
+
+        loop {
+            // peek ahead with `c1`
+            let maybe_c1 = self.next_char();
+            if maybe_c1.is_some() {
+                let c1 = maybe_c1.unwrap();
+
+                if c1 == '&' {  // TODO(AR) use a constant
+                    self.consume_predefined_entity_ref();
+                }
+
+                if (c1 == quote_mark) {
+                    if (!prev_quote) {
+                        // char could mark the end of a string, or an escape of the quote mark, so check for next char...
+                        prev_quote = true;
+                        continue;
+                    } else {
+                        // char us an escape of the quote mark
+                        prev_quote = false;
+                        continue;
+                    }
+                }
+
+                if (prev_quote) {
+                    // previous iteration was the end of the string
+
+                    // c1 not part of the StringLiteral, record that we looked ahead by 1 char
+                    self.set_looked_ahead(1);
+
+                    // found StringLiteral
+                    return Some(self.produce_token());
+                }
+            }
+        }
+
+        panic!("incomplete string")
+    }
+
+    // TODO(AR) use constants instead of literal chars below
+    fn consume_predefined_entity_ref(&mut self) {
+        // read ahead with `c1` and `c2`
+        let maybe_c1c2 = self.next_chars(2);
+        if maybe_c1c2.is_some() {
+            let c1c2 = maybe_c1c2.unwrap();
+            let c1: char = c1c2[0];
+            let c2: char = c1c2[1];
+
+            if (c1 == 'l' || c1 == 'g') && c2 == 't' {
+                // consumed: lt or gt
+                return;
+            }
+
+            if c1 == 'a' {
+                if c2 == 'm' {
+                    // read ahead with `c3`
+                    let maybe_c3 = self.next_char();
+                    if maybe_c3.is_some() && maybe_c3.unwrap() == 'p' {
+                        // consumed: amp
+                        return;
+                    }
+                }
+
+                if c2 == 'p' {
+                    // read ahead with `c3` and `c4`
+                    let maybe_c3c4 = self.next_chars(2);
+                    if maybe_c3c4.is_some() {
+                        let c3c4 = maybe_c3c4.unwrap();
+                        let c3: char = c3c4[0];
+                        let c4: char = c3c4[1];
+
+                        if c3 == 'o' && c4 == 's' {
+                            // consumed: apos
+                            return;
+                        }
+                    }
+                }
+            }
+
+            if c1 == 'q' && c2 == 'u' {
+                // read ahead with `c3` and `c4`
+                let maybe_c3c4 = self.next_chars(2);
+                if maybe_c3c4.is_some() {
+                    let c3c4 = maybe_c3c4.unwrap();
+                    let c3: char = c3c4[0];
+                    let c4: char = c3c4[1];
+
+                    if c3 == 'o' && c4 == 't' {
+                        // consumed: quot
+                        return;
+                    }
+                }
+            }
+        }
+        
+        panic!(format!("invalid predefined_entity_ref: {}", self.token_context()));
+    }
+
+    // fn next_chars(&mut self, num: usize) -> Option<&str> {
+    //     for _ in 0..num {
+    //         if self.next_char().is_none() {
+    //             return None
+    //         }
+    //     }
+    //     return Some(self.token_context_postfix(num))
+    // }
+
+     fn next_chars(&mut self, num: usize) -> Option<Vec<char>> {
+        let mut vec = Vec::with_capacity(num);
+        for _ in 0..num {
+            match self.next_char() {
+                Some(c) => vec.push(c),
+                None => return None
+            }
+        }
+        return Some(vec);
     }
 }
 
