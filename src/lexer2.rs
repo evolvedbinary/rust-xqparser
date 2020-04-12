@@ -308,12 +308,15 @@ impl <I: Iterator<Item = char>> Lexer<I> {
             if maybe_c1.is_some() {
                 let c1 = maybe_c1.unwrap();
 
+                // PredefinedEntityRef
                 if c1 == '&' {  // TODO(AR) use a constant
-                    self.consume_predefined_entity_ref();
+                    self.consume_predefined_entity_ref();  //TODO(AR) may raise error!
+                    continue;
                 }
 
-                if (c1 == quote_mark) {
-                    if (!prev_quote) {
+                // EscapeQuot, EscapeApos, or end of StringLiteral
+                if c1 == quote_mark {
+                    if !prev_quote {
                         // char could mark the end of a string, or an escape of the quote mark, so check for next char...
                         prev_quote = true;
                         continue;
@@ -324,7 +327,16 @@ impl <I: Iterator<Item = char>> Lexer<I> {
                     }
                 }
 
-                if (prev_quote) {
+                // TODO(AR) implement CharRef
+
+                // TODO(AR) move to bottom as default!
+                // [^"&] or [^'&] depdending on the quote type... just another character in the string
+                if c != quote_mark && c != '&' {
+                    continue;
+                }
+
+                // end of String Literal
+                if prev_quote {
                     // previous iteration was the end of the string
 
                     // c1 not part of the StringLiteral, record that we looked ahead by 1 char
