@@ -6,7 +6,11 @@ mod lexer2;
 
 fn main() {
 
-    let input="(\r\nADAM\r\n)".chars();
+//    let input="(\r\nADAM\r\n)".chars();
+
+   //let input="12.345.67891012".chars(); // TODO(AR) is this valid xquery?
+
+   let input="1.2e+345".chars(); // TODO(AR) is this valid xquery?
 
     let mut l = lexer2::Lexer::new(input);
 
