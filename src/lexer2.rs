@@ -6,7 +6,6 @@ use num_bigint::BigUint;
 use std::str::FromStr;
 
 
-
 pub struct Location {
     line: u32,
     column: u32
@@ -28,6 +27,7 @@ impl Token {
     }
 }
 
+#[derive(Clone)]
 struct Context {
     index: usize,
     length: usize
@@ -135,7 +135,6 @@ impl <I: Iterator<Item = char>> Lexer<I> {
     //     &self.buffer[postfix_len..]
     // }
 
-
     /// Produces the next token from the input, or None
     /// if the of the input is reached.
     fn next_token(&mut self) -> Option<Token> {
@@ -150,8 +149,17 @@ impl <I: Iterator<Item = char>> Lexer<I> {
     }
 
     fn produce_token(&mut self) -> Token {
-        Token {}
+        let token = Token {};
+        self.context.reset();
+        return token;
     }
+
+
+    // state functions below...
+
+    // TODO(AR) could our state functions return `Token` instead of `Option<Token>`
+
+    // TODO(AR) could we remove the outer loops from our state_functions, instead relying on the function to be executed by the loop around next_token()/process_fn
 
     fn start_state(&mut self, c: char) -> Option<Token> {
         if is_whitespace(c) {
@@ -300,6 +308,12 @@ impl <I: Iterator<Item = char>> Lexer<I> {
                 //     panic!("String literal must start with ''' or '\"' but found: {}", c);
                 // }
 
+       let mut sub_tokens = Vec::<Token>::with_capacity(1usize);  // assume that it is likely that most string literals have just one string run within them!
+
+        // switch `context` to a new sub-context
+        let mut string_context = self.context.clone();
+        self.context.reset();
+
         let mut prev_quote = false;
 
         loop {
@@ -310,24 +324,35 @@ impl <I: Iterator<Item = char>> Lexer<I> {
 
                 // PredefinedEntityRef
                 if c1 == '&' {  // TODO(AR) use a constant
-                    self.consume_predefined_entity_ref();  //TODO(AR) may raise error!
+                    // switch to PredefinedEntityRef or CharRef
+                    let maybe_token = self.switch_and_run(Lexer::<I>::predefined_entity_ref_state, c1);  //TODO(AR) may raise error!
+
+                    // extend `string_context` to cover the sub-context
+                    string_context.length += self.context.index - string_context.index;
+
+                    if maybe_token.is_some() {
+                        sub_tokens.push(maybe_token.unwrap());
+                    } else {
+                        panic!(format!("Inavlid PredefinedEntityRef within StringLiteral: {}", self.token_context()));
+                    }
                     continue;
                 }
 
                 // EscapeQuot, EscapeApos, or end of StringLiteral
                 if c1 == quote_mark {
                     if !prev_quote {
-                        // char could mark the end of a string, or an escape of the quote mark, so check for next char...
+                        // char could mark the end of StringLiterak, or an escape of the quote mark, so check for next char...
                         prev_quote = true;
                         continue;
                     } else {
-                        // char us an escape of the quote mark
+                        // char is an escape of the quote mark
+                        sub_tokens.push(self.produce_token());  //TODO(AR) this should be EscapeQuot or EscapeApos token!
+
                         prev_quote = false;
                         continue;
                     }
                 }
 
-                // TODO(AR) implement CharRef
 
                 // TODO(AR) move to bottom as default!
                 // [^"&] or [^'&] depdending on the quote type... just another character in the string
@@ -335,7 +360,7 @@ impl <I: Iterator<Item = char>> Lexer<I> {
                     continue;
                 }
 
-                // end of String Literal
+                // end of StringLiteral
                 if prev_quote {
                     // previous iteration was the end of the string
 
@@ -351,31 +376,64 @@ impl <I: Iterator<Item = char>> Lexer<I> {
         panic!("incomplete string")
     }
 
-    // TODO(AR) use constants instead of literal chars below
-    fn consume_predefined_entity_ref(&mut self) {
-        // read ahead with `c1` and `c2`
-        let maybe_c1c2 = self.next_chars(2);
-        if maybe_c1c2.is_some() {
-            let c1c2 = maybe_c1c2.unwrap();
-            let c1: char = c1c2[0];
-            let c2: char = c1c2[1];
+    /// Processes a PredefinedEntityRef, or CharRef.
+    /// The token variance is due to the fact that we may not be able to
+    /// determine the concrete token immediately due to the fact that
+    /// CharRef shares a prefix with PredefinedEntityRef.
+    /// 
+    /// This state starts when `c == '&'`.
+    fn predefined_entity_ref_state(&mut self, _: char) -> Option<Token> {
+        // read ahead with `c1`, `c2`, and `c3`
 
-            if (c1 == 'l' || c1 == 'g') && c2 == 't' {
-                // consumed: lt or gt
-                return;
+//TODO(AR) write a loop {} based variant of this function to see if it would be simpler!
+
+        let maybe_c1 = self.next_char();
+        if maybe_c1.is_some() {
+            let c1: char = maybe_c1.unwrap();
+
+            if c1 == '#' {
+                return self.switch_and_run(Lexer::<I>::char_ref_state, c1);
             }
 
-            if c1 == 'a' {
-                if c2 == 'm' {
-                    // read ahead with `c3`
-                    let maybe_c3 = self.next_char();
-                    if maybe_c3.is_some() && maybe_c3.unwrap() == 'p' {
+            let maybe_c2c3 = self.next_chars(3);
+            if maybe_c2c3.is_some() {
+                let c2c3 = maybe_c2c3.unwrap();
+                let c2: char = c2c3[0];
+                let c3: char = c2c3[1];
+
+                // TODO(AR) use constants instead of literal chars below
+
+                if (c1 == 'l' || c1 == 'g') && c2 == 't' && c3 == ';' {
+                    // consumed: lt or gt
+                    return Some(self.produce_token());
+                }
+
+                if c1 == 'a' {
+                    if c2 == 'm' && c3 == 'p' {
                         // consumed: amp
-                        return;
+                        let maybe_c4 = self.next_char();
+                        if maybe_c4.is_some() && maybe_c4.unwrap() == ';' {
+                            return Some(self.produce_token());
+                        }
+                    }
+
+                    if c2 == 'p' && c3 == 'o' {
+                        // read ahead with `c3` and `c4`
+                        let maybe_c3c4 = self.next_chars(2);
+                        if maybe_c3c4.is_some() {
+                            let c3c4 = maybe_c3c4.unwrap();
+                            let c3: char = c3c4[0];
+                            let c4: char = c3c4[1];
+
+                            if c3 == 's' && c4 == ';' {
+                                // consumed: apos
+                                return Some(self.produce_token());
+                            }
+                        }
                     }
                 }
 
-                if c2 == 'p' {
+                if c1 == 'q' && c2 == 'u' && c3 == 'o' {
                     // read ahead with `c3` and `c4`
                     let maybe_c3c4 = self.next_chars(2);
                     if maybe_c3c4.is_some() {
@@ -383,31 +441,77 @@ impl <I: Iterator<Item = char>> Lexer<I> {
                         let c3: char = c3c4[0];
                         let c4: char = c3c4[1];
 
-                        if c3 == 'o' && c4 == 's' {
-                            // consumed: apos
-                            return;
+                        if c3 == 't' && c4 == ';' {
+                            // consumed: quot
+                            return Some(self.produce_token());
                         }
-                    }
-                }
-            }
-
-            if c1 == 'q' && c2 == 'u' {
-                // read ahead with `c3` and `c4`
-                let maybe_c3c4 = self.next_chars(2);
-                if maybe_c3c4.is_some() {
-                    let c3c4 = maybe_c3c4.unwrap();
-                    let c3: char = c3c4[0];
-                    let c4: char = c3c4[1];
-
-                    if c3 == 'o' && c4 == 't' {
-                        // consumed: quot
-                        return;
                     }
                 }
             }
         }
         
-        panic!(format!("invalid predefined_entity_ref: {}", self.token_context()));
+        panic!(format!("invalid PredefinedEntityRef: {}", self.token_context()));
+    }
+
+    /// Processes a CharRef.
+    /// 
+    /// This state starts when `c == '#'`.
+    fn char_ref_state(&mut self, _: char) -> Option<Token> {
+        let start_length = self.context.length;
+        let mut is_hexidecimal = false;
+        
+        // TODO(AR) use constants instead of literal chars below
+
+        loop {
+            // peek ahead with `c1`
+            let maybe_c1 = self.next_char();
+            if maybe_c1.is_some() {
+                let c1 = maybe_c1.unwrap();
+                if c1 == 'x' && (!is_hexidecimal) && self.context.length == start_length + 1 {
+                    is_hexidecimal = true;
+                    continue;
+                }
+
+                if is_digit(c1) {
+                    continue;
+                }
+
+                if is_hexidecimal && (('A' <= c1 && c1 <= 'Z') || ('a' <= c1 && c1 <= 'z')) {
+                    continue;
+                }
+
+                if c1 == ';' {
+                    // check codepoint as per `WFC: Legal Character`
+                    let codepoint =
+                            if is_hexidecimal {
+                                let start = self.context.start() + 2;
+                                let end = self.context.end() - 3;
+                                let hex = &self.buffer[start..end];
+                                u32::from_str_radix(hex, 16).unwrap()
+                            } else {
+                                // integer
+                                let start = self.context.start() + 1;
+                                let end = self.context.end() - 2;
+                                let int = &self.token_context()[start..end];
+                                u32::from_str(int).unwrap()
+                            };
+
+                    if !wfc_legal_character(codepoint) {
+                        panic!(format!("Invalid codepoint in CharRef: {}", self.token_context()));
+                    }
+                    
+                    // TODO(AR) attach the codepoint to the produced Token... then we don't need to parse/check it again in the parser!
+
+                    // end of CharRef
+                    return Some(self.produce_token());  // TODO(AR) return Token of DecimalLiteral
+                }
+
+                // c1 not valid, record that we looked ahead by 1 char
+                self.set_looked_ahead(1);
+            }
+
+            panic!(format!("invalid CharRef: {}", self.token_context()));
+        }
     }
 
     // fn next_chars(&mut self, num: usize) -> Option<&str> {
@@ -439,15 +543,35 @@ impl <I: Iterator<Item = char>> Iterator for Lexer<I> {
     }
 }
 
-/// Determines if the character is a white space character
-/// as defined by https://www.w3.org/TR/REC-xml/#NT-S
-fn is_whitespace(c: char) -> bool {
-    return c == '\u{0020}' || c == '\u{0009}' || c == '\u{000D}' || c == '\u{000A}';    // TODO(AR) make these constants like: SPACE TAB CR LF
-}
-
 /// Determines if the character is a digit
 /// as defined by https://www.w3.org/TR/xquery-31/#prod-xquery31-Digits
 fn is_digit(c: char) -> bool {
     '0' <= c && c <= '9'
 }
 
+
+
+//TODO(AR) BELOW... add a flag to the Lexer to support either XML 1.0 or XML 1.1 and update things like fn is_char below appropriately - maybe pass in an impl?
+
+/// Determines if the codepoint is a character
+/// as defined by https://www.w3.org/TR/REC-xml/#NT-Char
+fn is_char(codepoint: u32) -> bool {
+    (codepoint <= 0x20 && codepoint <= 0xD7FF)                      //TODO(AR) replace vals with constants, e.g. SPACE.codepoint
+            || codepoint == 0x9                                     //TODO(AR) replace vals with constants, e.g. TAB.codepoint
+            || codepoint == 0xA                                     //TODO(AR) replace vals with constants, e.g. LF.codepoint
+            || codepoint == 0xD                                     //TODO(AR) replace vals with constants, e.g. CR.codepoint
+            || (codepoint <= 0xE000 && codepoint <= 0xFFFD)
+            || (codepoint <= 0x10000 && codepoint <= 0x10FFFF)
+}
+
+/// WFC: Legal Character
+/// Implented as per https://www.w3.org/TR/REC-xml/#wf-Legalchar
+fn wfc_legal_character(codepoint: u32) -> bool {
+    is_char(codepoint)
+}
+
+/// Determines if the character is a white space character
+/// as defined by https://www.w3.org/TR/REC-xml/#NT-S
+fn is_whitespace(c: char) -> bool {
+    return c == '\u{0020}' || c == '\u{0009}' || c == '\u{000D}' || c == '\u{000A}';    // TODO(AR) make these constants like: SPACE TAB CR LF
+}
