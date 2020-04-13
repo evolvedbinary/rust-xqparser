@@ -1,7 +1,11 @@
 use std::io::{/*BufRead,*/ BufReader};
 use std::fs::File;
 
+mod xmlspec;
+mod xmlspec10;
+mod xmlnsspec;
 mod lexer2;
+
 //mod lexer;
 
 fn main() {
@@ -10,9 +14,10 @@ fn main() {
 
    //let input="12.345.67891012".chars(); // TODO(AR) is this valid xquery?
 
-   let input="1.2e+345".chars(); // TODO(AR) is this valid xquery?
+    let input="1.2e+345".chars(); // TODO(AR) is this valid xquery?
 
-    let mut l = lexer2::Lexer::new(input);
+    let mut xml_spec = xmlspec10::XmlSpecification_1_0::new();
+    let mut l = lexer2::Lexer::new(xml_spec, input);
 
     while let Some(t) = l.next() {
         println!("token={}", t.as_string());

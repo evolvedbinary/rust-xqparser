@@ -1,10 +1,12 @@
-
+extern crate bigdecimal;
 extern crate num_bigint;
 
 use bigdecimal::BigDecimal;
 use num_bigint::BigUint;
 use std::str::FromStr;
 
+use crate::xmlspec::XmlSpecification;
+use crate::xmlnsspec;
 
 pub struct Location {
     line: u32,
@@ -50,9 +52,10 @@ impl Context {
 
 // trait LexerInput : Iterator<Item = char> {}
 
-type ProcessFunction<I : Iterator<Item = char>> = fn(lexer: &mut Lexer<I>, c: char) -> Option<Token>;
+type ProcessFunction<XS: XmlSpecification, I : Iterator<Item = char>> = fn(lexer: &mut Lexer<XS, I>, c: char) -> Option<Token>;
 
-pub struct Lexer<I: Iterator<Item = char>> {
+pub struct Lexer<XS: XmlSpecification, I: Iterator<Item = char>> {
+    xmlSpec: XS,
     source: I,
     buffer: String,
     context: Context,  // the current index and length of the string within buffer that is being tokenized
@@ -62,25 +65,26 @@ pub struct Lexer<I: Iterator<Item = char>> {
     looked_ahead: usize,
 
     // the state function for processing a character
-    process_fn: ProcessFunction<I>
+    process_fn: ProcessFunction<XS, I>
 }
 
-impl <I: Iterator<Item = char>> Lexer<I> {
+impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
 
     /// Creates a new instance of the Lexer
-    pub fn new (source: I) -> Lexer<I> {
+    pub fn new (xmlSpec: XS, source: I) -> Lexer<XS, I> {
         Lexer {
+            xmlSpec: xmlSpec,
             source,
             buffer: String::new(),
             context: Context {index: 0, length: 0},
             location: Location {line: 1, column: 0},
             looked_ahead: 0,
-            process_fn: Lexer::<I>::start_state
+            process_fn: Lexer::<XS, I>::start_state
         }
     }
 
     /// Switches the state to the new process function and immediately calls it on `c`
-    fn switch_and_run(&mut self, new_process_fn: ProcessFunction<I>, c: char) -> Option<Token> {
+    fn switch_and_run(&mut self, new_process_fn: ProcessFunction<XS, I>, c: char) -> Option<Token> {
         self.process_fn = new_process_fn;
         return (self.process_fn)(self, c);
     }
@@ -95,7 +99,7 @@ impl <I: Iterator<Item = char>> Lexer<I> {
         if self.looked_ahead > 0 {
             // read from the lookahead
             let offset = self.buffer.len() - 1 - self.looked_ahead;
-            let maybe_c = Lexer::<I>::char_at(&self.buffer, offset);  
+            let maybe_c = Lexer::<XS, I>::char_at(&self.buffer, offset);  
             self.looked_ahead -= 1; // back up
             return maybe_c;
         } else {
@@ -162,28 +166,34 @@ impl <I: Iterator<Item = char>> Lexer<I> {
     // TODO(AR) could we remove the outer loops from our state_functions, instead relying on the function to be executed by the loop around next_token()/process_fn
 
     fn start_state(&mut self, c: char) -> Option<Token> {
-        if is_whitespace(c) {
-            return self.switch_and_run(Lexer::<I>::whitespace_state, c);
+        if self.xmlSpec.is_whitespace(c as u32) {
+            return self.switch_and_run(Lexer::<XS, I>::whitespace_state, c);
         }
 
         // IntegerLiteral or (DecimalLiteral or Double Literal) starting with digits
         if is_digit(c) {
-            return self.switch_and_run(Lexer::<I>::integer_literal_state, c);
+            return self.switch_and_run(Lexer::<XS, I>::integer_literal_state, c);
         }
 
         // Decimal Literal or Double Literal
         if c == '.' {  // TODO(AR) use a constant 
-            return self.switch_and_run(Lexer::<I>::decimal_literal_state, c)
+            return self.switch_and_run(Lexer::<XS, I>::decimal_literal_state, c)
         }
 
         // StringLiteral
         if c == '"' || c == '\'' {  // TODO(AR) use a constant 
-            return self.switch_and_run(Lexer::string_literal_state, c)
+            return self.switch_and_run(Lexer::<XS, I>::string_literal_state, c)
         }
         
+        // URIQualifiedName
+        if c == 'Q' {
+            return self.switch_and_run(Lexer::<XS, I>::uri_qualified_name_state, c)
+        }
+
         panic!(format!("unknown token: '{}'", c))
     }
 
+    /// https://www.w3.org/TR/xquery-31/#prod-xquery31-S
     fn whitespace_state(&mut self, c: char) -> Option<Token> {
         if c == '\n'  {  // TODO(AR) use the constant from fn: is_whitespace
             // bump line number and reset the column number
@@ -198,6 +208,10 @@ impl <I: Iterator<Item = char>> Lexer<I> {
     /// determine the concrete token immediately due to the fact that
     /// DecimalLiteral and DoubleLiteral can share a prefix
     /// with IntegerLiteral.
+    /// 
+    /// https://www.w3.org/TR/xquery-31/#doc-xquery31-IntegerLiteral
+    /// 
+    /// This state starts when `c == [0-9]`.
     fn integer_literal_state(&mut self, _: char) -> Option<Token> {
         loop {
             // peek ahead with `c1`
@@ -210,11 +224,11 @@ impl <I: Iterator<Item = char>> Lexer<I> {
 
                 } else if c1 == '.' {  // TODO(AR) use a constant
                     // switch to DecimalLiteral
-                    return self.switch_and_run(Lexer::<I>::decimal_literal_state, c1);
+                    return self.switch_and_run(Lexer::<XS, I>::decimal_literal_state, c1);
                 
                 } else if c1 == 'e' || c1 == 'E' {  // TODO(AR) use a constant
                     // switch to DoubleLiteral
-                    return self.switch_and_run(Lexer::<I>::double_literal_state, c1);
+                    return self.switch_and_run(Lexer::<XS, I>::double_literal_state, c1);
                 }
 
                 // c1 not digit, record that we looked ahead by 1 char
@@ -232,6 +246,8 @@ impl <I: Iterator<Item = char>> Lexer<I> {
     /// determine the concrete token immediately due to the fact that
     /// DoubleLiteral shares a prefix with DecimalLiteral.
     /// 
+    /// https://www.w3.org/TR/xquery-31/#doc-xquery31-DecimalLiteral
+    /// 
     /// This state starts when `c == '.'`.
     fn decimal_literal_state(&mut self, _: char) -> Option<Token> {
         loop {
@@ -245,7 +261,7 @@ impl <I: Iterator<Item = char>> Lexer<I> {
 
                 } else if c1 == 'e' || c1 == 'E' {  // TODO(AR) use a constant
                     // switch to DoubleLiteral
-                    return self.switch_and_run(Lexer::<I>::double_literal_state, c1);
+                    return self.switch_and_run(Lexer::<XS, I>::double_literal_state, c1);
                 }
 
                 // c1 not digit, record that we looked ahead by 1 char
@@ -260,9 +276,11 @@ impl <I: Iterator<Item = char>> Lexer<I> {
 
     /// Processes a DoubleLiteral.
     /// 
+    /// https://www.w3.org/TR/xquery-31/#doc-xquery31-DoubleLiteral
+    /// 
     /// This state starts when `c == 'e' || c == 'E'`.
     fn double_literal_state(&mut self, _: char) -> Option<Token> {
-        let mut sign_idx = 0usize;
+        let mut sign_idx = 0_usize;
         loop {
             // peek ahead with `c1`
             let maybe_c1 = self.next_char();
@@ -295,20 +313,12 @@ impl <I: Iterator<Item = char>> Lexer<I> {
 
     /// Processes a StringLiteral.
     /// 
+    /// https://www.w3.org/TR/xquery-31/#doc-xquery31-StringLiteral
+    /// 
     /// This state starts when `c == '"' || c == '\''`.
     fn string_literal_state(&mut self, c: char) -> Option<Token> {
-
-        // TODO(AR) PredefinedEntityRef | CharRef | EscapeQuot | [^"&]
         let quote_mark = c;
-                // if c == '"' {  // TODO(AR) use a constant
-                //     '"false"'
-                // } else if c == '\'' {  // TODO(AR) use a constant
-                //     true
-                // } else {
-                //     panic!("String literal must start with ''' or '\"' but found: {}", c);
-                // }
-
-       let mut sub_tokens = Vec::<Token>::with_capacity(1usize);  // assume that it is likely that most string literals have just one string run within them!
+        let mut sub_tokens = Vec::<Token>::with_capacity(1_usize);  // assume that it is likely that most string literals have just one string run within them!
 
         // switch `context` to a new sub-context
         let mut string_context = self.context.clone();
@@ -325,7 +335,7 @@ impl <I: Iterator<Item = char>> Lexer<I> {
                 // PredefinedEntityRef
                 if c1 == '&' {  // TODO(AR) use a constant
                     // switch to PredefinedEntityRef or CharRef
-                    let maybe_token = self.switch_and_run(Lexer::<I>::predefined_entity_ref_state, c1);  //TODO(AR) may raise error!
+                    let maybe_token = self.switch_and_run(Lexer::<XS, I>::predefined_entity_ref_state, c1);  //TODO(AR) may raise error!
 
                     // extend `string_context` to cover the sub-context
                     string_context.length += self.context.index - string_context.index;
@@ -333,7 +343,7 @@ impl <I: Iterator<Item = char>> Lexer<I> {
                     if maybe_token.is_some() {
                         sub_tokens.push(maybe_token.unwrap());
                     } else {
-                        panic!(format!("Inavlid PredefinedEntityRef within StringLiteral: {}", self.token_context()));
+                        panic!(format!("Inavlid Ref within StringLiteral: {}", self.token_context()));
                     }
                     continue;
                 }
@@ -341,7 +351,7 @@ impl <I: Iterator<Item = char>> Lexer<I> {
                 // EscapeQuot, EscapeApos, or end of StringLiteral
                 if c1 == quote_mark {
                     if !prev_quote {
-                        // char could mark the end of StringLiterak, or an escape of the quote mark, so check for next char...
+                        // char could mark the end of StringLiteral, or an escape of the quote mark, so check for next char...
                         prev_quote = true;
                         continue;
                     } else {
@@ -355,8 +365,8 @@ impl <I: Iterator<Item = char>> Lexer<I> {
 
 
                 // TODO(AR) move to bottom as default!
-                // [^"&] or [^'&] depdending on the quote type... just another character in the string
-                if c != quote_mark && c != '&' {
+                // [^"&] or [^'&] depdending on the quote type... just another character in the literal
+                if c1 != quote_mark && c1 != '&' {  // TODO(AR) use a constant
                     continue;
                 }
 
@@ -381,18 +391,20 @@ impl <I: Iterator<Item = char>> Lexer<I> {
     /// determine the concrete token immediately due to the fact that
     /// CharRef shares a prefix with PredefinedEntityRef.
     /// 
+    /// https://www.w3.org/TR/xquery-31/#doc-xquery31-PredefinedEntityRef
+    /// 
     /// This state starts when `c == '&'`.
     fn predefined_entity_ref_state(&mut self, _: char) -> Option<Token> {
         // read ahead with `c1`, `c2`, and `c3`
 
-//TODO(AR) write a loop {} based variant of this function to see if it would be simpler!
+        //TODO(AR) write a loop {} based variant of this function to see if it would be simpler!
 
         let maybe_c1 = self.next_char();
         if maybe_c1.is_some() {
             let c1: char = maybe_c1.unwrap();
 
             if c1 == '#' {
-                return self.switch_and_run(Lexer::<I>::char_ref_state, c1);
+                return self.switch_and_run(Lexer::<XS, I>::char_ref_state, c1);
             }
 
             let maybe_c2c3 = self.next_chars(3);
@@ -455,19 +467,24 @@ impl <I: Iterator<Item = char>> Lexer<I> {
 
     /// Processes a CharRef.
     /// 
+    /// https://www.w3.org/TR/xquery-31/#prod-xquery31-CharRef
+    /// 
     /// This state starts when `c == '#'`.
     fn char_ref_state(&mut self, _: char) -> Option<Token> {
-        let start_length = self.context.length;
+        let mut iteration = 0_usize;
         let mut is_hexidecimal = false;
         
         // TODO(AR) use constants instead of literal chars below
 
         loop {
+            iteration += 1;
+
             // peek ahead with `c1`
             let maybe_c1 = self.next_char();
             if maybe_c1.is_some() {
                 let c1 = maybe_c1.unwrap();
-                if c1 == 'x' && (!is_hexidecimal) && self.context.length == start_length + 1 {
+
+                if c1 == 'x' && (!is_hexidecimal) && iteration == 1 {
                     is_hexidecimal = true;
                     continue;
                 }
@@ -496,7 +513,7 @@ impl <I: Iterator<Item = char>> Lexer<I> {
                                 u32::from_str(int).unwrap()
                             };
 
-                    if !wfc_legal_character(codepoint) {
+                    if !self.xmlSpec.wfc_legal_character(codepoint) {
                         panic!(format!("Invalid codepoint in CharRef: {}", self.token_context()));
                     }
                     
@@ -513,6 +530,154 @@ impl <I: Iterator<Item = char>> Lexer<I> {
             panic!(format!("invalid CharRef: {}", self.token_context()));
         }
     }
+
+    /// Processes a URIQualifiedName.
+    /// 
+    /// https://www.w3.org/TR/xquery-31/#doc-xquery31-URIQualifiedName
+    /// 
+    /// This state starts when `c == 'Q'`.
+    fn uri_qualified_name_state(&mut self, c: char) -> Option<Token> {
+        // switch `context` to a new sub-context
+        let mut uri_qualified_name_context = self.context.clone();
+        self.context.reset();
+
+
+        // 1. process BracedURILiteral
+        let maybe_token = self.switch_and_run(Lexer::<XS, I>::braced_uri_literal_state, c);  //TODO(AR) may raise error!
+
+        // extend `uri_qualified_name_context` to cover the sub-context
+        uri_qualified_name_context.length += self.context.index - uri_qualified_name_context.index;
+
+        let sub_token1 =
+                if maybe_token.is_some() {
+                    maybe_token.unwrap()
+                } else {
+                    panic!(format!("Inavlid BracedURILiteral within URIQualifiedName: {}", self.token_context()));
+                };
+
+        
+        // 2. process NCName
+        let maybe_token = self.switch_and_run(Lexer::<XS, I>::nc_name_state, c);  //TODO(AR) may raise error!
+
+        // extend `uri_qualified_name_context` to cover the sub-context
+        uri_qualified_name_context.length += self.context.index - uri_qualified_name_context.index;
+
+        let sub_token2 =
+                if maybe_token.is_some() {
+                    maybe_token.unwrap()
+                } else {
+                    panic!(format!("Inavlid NCName within URIQualifiedName: {}", self.token_context()));
+                };
+
+        //TODO(AR) do something with sub_token1 and sub_token2
+        
+        // found URIQualifiedName
+        return Some(self.produce_token());
+    }
+
+    /// Processes a BracedURILiteral.
+    /// 
+    /// https://www.w3.org/TR/xquery-31/#doc-xquery31-BracedURILiteral
+    /// 
+    /// This state starts when `c == 'Q'`.
+    fn braced_uri_literal_state(&mut self, _: char) -> Option<Token> {
+        let mut iteration = 0_usize;
+        let mut sub_tokens = Vec::<Token>::with_capacity(1_usize);
+
+        // switch `context` to a new sub-context
+        let mut braced_uri_literal_context = self.context.clone();
+        self.context.reset();
+
+        // TODO(AR) what other things can start with a 'Q' -- QName?
+
+        loop {
+            iteration += 1;
+
+            // peek ahead with `c1`
+            let maybe_c1 = self.next_char();
+            if maybe_c1.is_some() {
+                let c1 = maybe_c1.unwrap();
+
+                if iteration == 1 {
+                    if c1 == '{' {  // TODO(AR) use a constant
+                        continue;
+                    }
+                
+                } else {
+
+                    // PredefinedEntityRef
+                    if c1 == '&' {  // TODO(AR) use a constant
+                        // switch to PredefinedEntityRef or CharRef
+                        let maybe_token = self.switch_and_run(Lexer::<XS, I>::predefined_entity_ref_state, c1);  //TODO(AR) may raise error!
+
+                        // extend `braced_uri_literal_context` to cover the sub-context
+                        braced_uri_literal_context.length += self.context.index - braced_uri_literal_context.index;
+
+                        if maybe_token.is_some() {
+                            sub_tokens.push(maybe_token.unwrap());
+                        } else {
+                            panic!(format!("Inavlid Ref within BracedURILiteral: {}", self.token_context()));
+                        }
+                        continue;
+                    }
+
+                    // [^&{}]... just another character in the literal
+                    if c1 != '&' && c1 != '{' && c1 != '}' {  // TODO(AR) use a constant
+                        continue;
+                    }
+
+                    // end of BracedURILiteral
+                    if c1 == '}' {
+
+                        // found StringLiteral
+                        return Some(self.produce_token());
+                    }
+                }
+
+                // c1 not viable, record that we looked ahead by 1 char
+                self.set_looked_ahead(1);
+            }
+
+            panic!(format!("invalid BracedURILiteral: {}", self.token_context()));
+        }
+    }
+
+
+    /// Processes a NCName.
+    /// 
+    /// https://www.w3.org/TR/xquery-31/#prod-xquery31-NCName
+    fn nc_name_state(&mut self, _: char) -> Option<Token> {
+        let mut iteration = 0_usize;
+
+        loop {
+            iteration += 1;
+
+            // peek ahead with `c1`
+            let maybe_c1 = self.next_char();
+            if maybe_c1.is_some() {
+                let c1 = maybe_c1.unwrap();
+
+                if iteration == 1 {
+                    if xmlnsspec::is_nc_name_start_char(&self.xmlSpec, c1 as u32) {
+                        continue;
+                    }
+                } else {
+                    if xmlnsspec::is_nc_name_char(&self.xmlSpec, c1 as u32) {
+                        continue;
+                    }
+                }
+
+                self.set_looked_ahead(1);
+
+                // found NCName
+                return Some(self.produce_token());
+            }
+
+            panic!(format!("invalid NCName: {}", self.token_context()));
+        }   
+    }
+
+
 
     // fn next_chars(&mut self, num: usize) -> Option<&str> {
     //     for _ in 0..num {
@@ -535,7 +700,7 @@ impl <I: Iterator<Item = char>> Lexer<I> {
     }
 }
 
-impl <I: Iterator<Item = char>> Iterator for Lexer<I> {
+impl <XS: XmlSpecification, I: Iterator<Item = char>> Iterator for Lexer<XS, I> {
     type Item = Token;
 
     fn next(&mut self) -> Option<Token> {
@@ -547,31 +712,4 @@ impl <I: Iterator<Item = char>> Iterator for Lexer<I> {
 /// as defined by https://www.w3.org/TR/xquery-31/#prod-xquery31-Digits
 fn is_digit(c: char) -> bool {
     '0' <= c && c <= '9'
-}
-
-
-
-//TODO(AR) BELOW... add a flag to the Lexer to support either XML 1.0 or XML 1.1 and update things like fn is_char below appropriately - maybe pass in an impl?
-
-/// Determines if the codepoint is a character
-/// as defined by https://www.w3.org/TR/REC-xml/#NT-Char
-fn is_char(codepoint: u32) -> bool {
-    (codepoint <= 0x20 && codepoint <= 0xD7FF)                      //TODO(AR) replace vals with constants, e.g. SPACE.codepoint
-            || codepoint == 0x9                                     //TODO(AR) replace vals with constants, e.g. TAB.codepoint
-            || codepoint == 0xA                                     //TODO(AR) replace vals with constants, e.g. LF.codepoint
-            || codepoint == 0xD                                     //TODO(AR) replace vals with constants, e.g. CR.codepoint
-            || (codepoint <= 0xE000 && codepoint <= 0xFFFD)
-            || (codepoint <= 0x10000 && codepoint <= 0x10FFFF)
-}
-
-/// WFC: Legal Character
-/// Implented as per https://www.w3.org/TR/REC-xml/#wf-Legalchar
-fn wfc_legal_character(codepoint: u32) -> bool {
-    is_char(codepoint)
-}
-
-/// Determines if the character is a white space character
-/// as defined by https://www.w3.org/TR/REC-xml/#NT-S
-fn is_whitespace(c: char) -> bool {
-    return c == '\u{0020}' || c == '\u{0009}' || c == '\u{000D}' || c == '\u{000A}';    // TODO(AR) make these constants like: SPACE TAB CR LF
 }
