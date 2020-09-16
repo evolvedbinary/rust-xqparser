@@ -29,13 +29,18 @@ impl Tables {
 }
 
 // TODO(AR) may need to convert this into a series of traits and impls
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum SymbolName {
     //TODO(AR) these values could be larger than a ptr - so we should (optionally) put them in tables too?
-    IntegerLiteral { value: BigUint },
-    DecimalLiteral { value: BigDecimal },
-    DoubleLiteral { value: BigDecimal },
-    StringLiteral { value: String },  // TODO(AR) we should have a reference not a copy here!
+    IntegerLiteral(BigUint),
+    DecimalLiteral(BigDecimal),
+    DoubleLiteral(BigDecimal),
+    StringLiteral(String),  // TODO(AR) we should have a reference not a copy here!
+
+    // IntegerLiteral { value: BigUint},
+    // DecimalLiteral { value: BigDecimal},
+    // DoubleLiteral { value: BigDecimal},
+    // StringLiteral { value: String },  // TODO(AR) we should have a reference not a copy here!
 
     PredefinedEntityRef,
     CharRef,

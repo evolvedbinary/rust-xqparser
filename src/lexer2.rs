@@ -11,13 +11,20 @@ use crate::symbols::SymbolName;
 use crate::symbols::Tables;
 
 /// A character position within the input
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub struct Location {
     line: u32,
     column: u32
 }
 
 impl Location {
+    pub fn new(line: u32, column: u32) -> Location {
+        Location {
+            line,
+            column
+        }
+    }
+
     /// moves the current location to the next line
     fn new_line(&mut self) {
         self.line += 1;
@@ -26,12 +33,20 @@ impl Location {
 }
 
 /// A lexicographical token produced by the Lexer
+#[derive(Debug, PartialEq, Eq)]
 pub struct Token {
     symbol_name: SymbolName,
     location: Location
 }
 
 impl Token {
+    pub fn new(symbol_name: SymbolName, location: Location) -> Token {
+        Token {
+            symbol_name,
+            location
+        }
+    }
+
     /// A string representation of the token
     pub fn as_string(&self) -> String {
         format!("<{:?}, TODO:symbolTablePtr>", self.symbol_name)
@@ -270,7 +285,7 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
             // found IntegerLiteral
             let string_value = self.token_context();
             match BigUint::parse_bytes(string_value.as_bytes(), 10) {
-                Some(value) => return Some(self.produce_token(SymbolName::IntegerLiteral { value })),
+                Some(value) => return Some(self.produce_token(SymbolName::IntegerLiteral(value))),
                 None => panic!(format!("unable to parse integer literal: '{}'", self.token_context()))
             }
         }
@@ -305,7 +320,7 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
             
             // found DecimalLiteral
             match BigDecimal::from_str(self.token_context()) {
-                Ok(value) => return Some(self.produce_token(SymbolName::DecimalLiteral { value })),
+                Ok(value) => return Some(self.produce_token(SymbolName::DecimalLiteral(value))),
                 Err(error_message) => panic!(format!("unable to parse decimal literal: '{}': {}", self.token_context(), error_message))
             }
         }
@@ -344,7 +359,7 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
             
             // found DoubleLiteral
             match BigDecimal::from_str(self.token_context()) {
-                Ok(value) => return Some(self.produce_token(SymbolName::DoubleLiteral { value })),
+                Ok(value) => return Some(self.produce_token(SymbolName::DoubleLiteral(value))),
                 Err(error_message) => panic!(format!("unable to parse double literal: '{}': {}", self.token_context(), error_message))
             }
         }
@@ -429,7 +444,7 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
                     //let value = self.tables.addOrGetString(self.token_context());
                     //return Some(self.produce_token(SymbolName::StringLiteral { value }));  // TODO(AR) store sub_tokens
                     let value : String = self.token_context().to_owned();  // TODO(AR) don't make a copy of the String!
-                    return Some(self.produce_token(SymbolName::StringLiteral { value }));  // TODO(AR) store sub_tokens
+                    return Some(self.produce_token(SymbolName::StringLiteral(value)));  // TODO(AR) store sub_tokens
                 }
             }
         }
