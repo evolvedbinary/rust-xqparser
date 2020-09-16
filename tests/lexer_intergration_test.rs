@@ -1,6 +1,10 @@
+extern crate bigdecimal;
 extern crate num_bigint;
 extern crate rust_xqparser;
 
+use bigdecimal::BigDecimal;
+use bigdecimal::FromPrimitive;
+use std::str::FromStr;
 use num_bigint::BigUint;
 use num_bigint::ToBigUint;
 
@@ -16,12 +20,124 @@ use rust_xqparser::lexer2::Token;
 #[test]
 fn test_integer_literal() {
     let actual = lex("1234567");
-    let expected = vec![token(SymbolName::IntegerLiteral(biguint(1234567)), 1, 7)];
+    let expected = vec![token(SymbolName::IntegerLiteral(integer(1234567)), 1, 7)];
+    assert_eq!(expected, actual);
+
+    let actual = lex("1");
+    let expected = vec![token(SymbolName::IntegerLiteral(integer(1)), 1, 1)];
+    assert_eq!(expected, actual);
+
+    let actual = lex("0");
+    let expected = vec![token(SymbolName::IntegerLiteral(integer(0)), 1, 1)];
+    assert_eq!(expected, actual);
+
+    let actual = lex("  123 45\t67\n89  ");
+    let expected = vec![
+        token(SymbolName::IntegerLiteral(integer(123)), 1, 5),
+        token(SymbolName::IntegerLiteral(integer(45)), 1, 8),
+        token(SymbolName::IntegerLiteral(integer(67)), 1, 11),
+        token(SymbolName::IntegerLiteral(integer(89)), 1, 14),
+    ];
     assert_eq!(expected, actual);
 }
 
-fn biguint(num: i64) -> BigUint {
+#[test]
+fn test_decimal_literal() {
+    let actual = lex("1234.567");
+    let expected = vec![token(SymbolName::DecimalLiteral(decimal(1234.567f32)), 1, 8)];
+    assert_eq!(expected, actual);
+
+    let actual = lex("0.1");
+    let expected = vec![token(SymbolName::DecimalLiteral(decimal(0.1)), 1, 3)];
+    assert_eq!(expected, actual);
+
+    let actual = lex("000.1");
+    let expected = vec![token(SymbolName::DecimalLiteral(decimal(0.1)), 1, 5)];
+    assert_eq!(expected, actual);
+
+    let actual = lex("000.1000");
+    let expected = vec![token(SymbolName::DecimalLiteral(decimal(0.1)), 1, 8)];
+    assert_eq!(expected, actual);
+
+    let actual = lex(".123");
+    let expected = vec![token(SymbolName::DecimalLiteral(decimal(0.123)), 1, 4)];
+    assert_eq!(expected, actual);
+
+    let actual = lex(".0");
+    let expected = vec![token(SymbolName::DecimalLiteral(decimal(0.0)), 1, 2)];
+    assert_eq!(expected, actual);
+
+    let actual = lex(".000");
+    let expected = vec![token(SymbolName::DecimalLiteral(decimal(0.0)), 1, 4)];
+    assert_eq!(expected, actual);
+
+    let actual = lex("0.0");
+    let expected = vec![token(SymbolName::DecimalLiteral(decimal(0.0)), 1, 3)];
+    assert_eq!(expected, actual);
+}
+
+#[test]
+fn test_double_literal() {
+    let actual = lex("1234.5679e3");
+    let expected = vec![token(SymbolName::DoubleLiteral(double("1234.5679e3")), 1, 11)];
+    assert_eq!(expected, actual);
+
+    let actual = lex("1234.5679E3");
+    let expected = vec![token(SymbolName::DoubleLiteral(double("1234.5679e3")), 1, 11)];
+    assert_eq!(expected, actual);
+
+    let actual = lex("1234.5679e+4");
+    let expected = vec![token(SymbolName::DoubleLiteral(double("1234.5679e4")), 1, 12)];
+    assert_eq!(expected, actual);
+
+    let actual = lex("1234.5679E+4");
+    let expected = vec![token(SymbolName::DoubleLiteral(double("1234.5679e4")), 1, 12)];
+    assert_eq!(expected, actual);
+
+    let actual = lex("1234.5679e-5");
+    let expected = vec![token(SymbolName::DoubleLiteral(double("1234.5679e-5")), 1, 12)];
+    assert_eq!(expected, actual);
+
+    let actual = lex("1234.5679E-5");
+    let expected = vec![token(SymbolName::DoubleLiteral(double("1234.5679e-5")), 1, 12)];
+    assert_eq!(expected, actual);
+}
+
+#[test]
+fn test_string_literal() {
+    let actual = lex("\"Adam\"");
+    let expected = vec![token(SymbolName::StringLiteral("Adam".to_owned()), 1, 6)];
+    assert_eq!(expected, actual);
+
+    let actual = lex("'Adam'");
+    let expected = vec![token(SymbolName::StringLiteral("Adam".to_owned()), 1, 6)];
+    assert_eq!(expected, actual);
+
+    let actual = lex("\"Adam\" \"Retter\"");
+    let expected = vec![
+        token(SymbolName::StringLiteral("Adam".to_owned()), 1, 7),
+        token(SymbolName::StringLiteral("Retter".to_owned()), 1, 15)
+    ];
+    assert_eq!(expected, actual);
+
+    let actual = lex("'Adam' 'Retter'");
+    let expected = vec![
+        token(SymbolName::StringLiteral("Adam".to_owned()), 1, 7),
+        token(SymbolName::StringLiteral("Retter".to_owned()), 1, 15)
+    ];
+    assert_eq!(expected, actual);
+}
+
+fn integer(num: i64) -> BigUint {
     num.to_biguint().unwrap()
+}
+
+fn decimal(num: f32) -> BigDecimal {
+    FromPrimitive::from_f32(num).unwrap()
+}
+
+fn double(num: &str) -> BigDecimal {
+    BigDecimal::from_str(num).unwrap()
 }
 
 fn token(symbol_name: SymbolName, line: u32, column: u32) -> Token {
