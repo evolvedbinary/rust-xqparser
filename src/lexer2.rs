@@ -69,7 +69,7 @@ impl Context {
 // trait LexerInput : Iterator<Item = char> {}
 
 /// Function type that represents a lexer state, and whose implementation processes characters for that state
-type ProcessFunction<XS: XmlSpecification, I : Iterator<Item = char>> = fn(lexer: &mut Lexer<XS, I>, c: char) -> Option<Token>;
+type ProcessFunction<XS, I> = fn(lexer: &mut Lexer<XS, I>, c: char) -> Option<Token>;
 
 /// Lexer structure
 pub struct Lexer<XS: XmlSpecification, I: Iterator<Item = char>> {
