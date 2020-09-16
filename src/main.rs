@@ -15,7 +15,9 @@ fn main() {
 
    //let input="12.345.67891012".chars(); // TODO(AR) is this valid xquery?
 
-    let input = "1.2e+3".chars(); // TODO(AR) is this valid xquery?
+    //let input = "\"Adam\" \"bob\"".chars(); // TODO(AR) is this valid xquery?
+
+    let input = "  123 45\t67\n89  ".chars();
 
     let xml_spec = xmlspec10::XmlSpecification_1_0::new();
     let tables = symbols::Tables::new();
