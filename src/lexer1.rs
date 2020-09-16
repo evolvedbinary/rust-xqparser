@@ -153,16 +153,16 @@ impl Context {
     }
 }
 
-pub struct Lexer<I: Iterator<Item = char>> {
+pub struct Lexer1<I: Iterator<Item = char>> {
     source: I,
     buffer: String,
     context: Context,
     location: Location
 }
 
-impl <I: Iterator<Item = char>> Lexer<I> {
-    pub fn new (source: I) -> Lexer<I> {
-        Lexer {
+impl <I: Iterator<Item = char>> Lexer1<I> {
+    pub fn new (source: I) -> Lexer1<I> {
+        Lexer1 {
             source,
             buffer: String::new(),
             context: Context {index: 0, length: 0},
@@ -253,7 +253,7 @@ impl <I: Iterator<Item = char>> Lexer<I> {
     }
 }
 
-impl <I: Iterator<Item = char>> Iterator for Lexer<I> {
+impl <I: Iterator<Item = char>> Iterator for Lexer1<I> {
     type Item = Token;
 
     fn next(&mut self) -> Option<Token> {
