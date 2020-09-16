@@ -424,13 +424,6 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
                     }
                 }
 
-
-                // TODO(AR) move to bottom as default!
-                // [^"&] or [^'&] depdending on the quote type... just another character in the literal
-                if c1 != quote_mark && c1 != '&' {  // TODO(AR) use a constant
-                    continue;
-                }
-
                 // end of StringLiteral
                 if prev_quote {
                     // previous iteration was the end of the string
@@ -446,6 +439,33 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
                     let value : String = self.token_context().to_owned();  // TODO(AR) don't make a copy of the String!
                     return Some(self.produce_token(SymbolName::StringLiteral(value)));  // TODO(AR) store sub_tokens
                 }
+
+                // TODO(AR) move to bottom as default!
+                // [^"&] or [^'&] depdending on the quote type... just another character in the literal
+                if c1 != quote_mark && c1 != '&' {  // TODO(AR) use a constant
+                    continue;
+                }
+
+
+            } else if prev_quote {
+                // previous iteration was the end of the string
+
+                // c1 not part of the StringLiteral, record that we looked ahead by 1 char
+
+                //TODO(AR) what to do here?
+                //self.set_looked_ahead(0);
+
+                // found StringLiteral
+
+                // TODO(AR) use if we change the `Lexer::buffer` from keeping all chars to only some
+                //let value = self.tables.addOrGetString(self.token_context());
+                //return Some(self.produce_token(SymbolName::StringLiteral { value }));  // TODO(AR) store sub_tokens
+                let tc = self.token_context();
+                // strip the trailing quote
+                let value = tc[..tc.len() - 1].to_owned();  // TODO(AR) don't make a copy of the String with to_owned!
+                return Some(self.produce_token(SymbolName::StringLiteral(value)));  // TODO(AR) store sub_tokens
+            } else {
+                break;  // TODO(AR) should we instead raise an error here?
             }
         }
 
