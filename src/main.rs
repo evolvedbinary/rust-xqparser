@@ -4,6 +4,7 @@ use std::fs::File;
 mod xmlspec;
 mod xmlspec10;
 mod xmlnsspec;
+mod symbols;
 mod lexer2;
 
 //mod lexer;
@@ -14,10 +15,11 @@ fn main() {
 
    //let input="12.345.67891012".chars(); // TODO(AR) is this valid xquery?
 
-    let input="1.2e+345".chars(); // TODO(AR) is this valid xquery?
+    let input = "1.2e+345".chars(); // TODO(AR) is this valid xquery?
 
-    let mut xml_spec = xmlspec10::XmlSpecification_1_0::new();
-    let mut l = lexer2::Lexer::new(xml_spec, input);
+    let xml_spec = xmlspec10::XmlSpecification_1_0::new();
+    let tables = symbols::Tables::new();
+    let mut l = lexer2::Lexer::new(xml_spec, input, tables);
 
     while let Some(t) = l.next() {
         println!("token={}", t.as_string());
