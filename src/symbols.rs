@@ -50,5 +50,8 @@ pub enum SymbolName {
     NCName,
 
     EscapeQuot,
-    EscapeApos
+    EscapeApos,
+
+    // whitespace
+    S(String)   // TODO(AR) we should have a reference not a copy here!
 }
