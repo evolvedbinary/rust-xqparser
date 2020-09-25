@@ -21,7 +21,7 @@ fn main() {
 
     let xml_spec = xmlspec10::XmlSpecification_1_0::new();
     let tables = symbols::Tables::new();
-    let mut l = lexer2::Lexer::new(xml_spec, input, tables);
+    let mut l = lexer2::Lexer::new(xml_spec, input, false, tables);
 
     while let Some(t) = l.next() {
         println!("token={}", t.as_string());

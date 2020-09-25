@@ -89,14 +89,15 @@ type ProcessFunction<XS, I> = fn(lexer: &mut Lexer<XS, I>, c: char) -> Option<To
 /// Lexer structure
 pub struct Lexer<XS: XmlSpecification, I: Iterator<Item = char>> {
     xml_spec: XS,
-    source: I,           /// input source for the lexer to process
-    tables: Tables,      /// tables for holding symbol attributes
+    source: I,                  /// input source for the lexer to process
+    ignore_whitespace: bool,    /// when true whitespace tokens are not returned by the lexer
+    tables: Tables,             /// tables for holding symbol attributes
 
     // TODO(AR) consider keeping only a window of what we really need for processing and or error reporting
-    buffer: String,      /// append-only buffer which accumulates characters from the `source`
+    buffer: String,             /// append-only buffer which accumulates characters from the `source`
 
-    context: Context,    /// the current index and length of the string within `buffer` that is being tokenized
-    location: Location,  /// the current position within the source that the lexer is processing
+    context: Context,           /// the current index and length of the string within `buffer` that is being tokenized
+    location: Location,         /// the current position within the source that the lexer is processing
 
     /// the distance that the lexer is looking ahead
     looked_ahead: usize,
@@ -109,10 +110,11 @@ pub struct Lexer<XS: XmlSpecification, I: Iterator<Item = char>> {
 impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
 
     /// Creates a new instance of the Lexer
-    pub fn new(xml_spec: XS, source: I, tables: Tables) -> Lexer<XS, I> {
+    pub fn new(xml_spec: XS, source: I, ignore_whitespace: bool, tables: Tables) -> Lexer<XS, I> {
         Lexer {
             xml_spec,
             source,
+            ignore_whitespace,
             tables,
             buffer: String::new(),
             context: Context {index: 0, length: 0},
@@ -284,8 +286,13 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
             }
             
             // found S
-            let string_value = self.token_context().to_owned(); // TODO(AR) don't make a copy of the String with to_owned!
-            return Some(self.produce_token(SymbolName::S(string_value)));  
+            if !self.ignore_whitespace {
+                let string_value = self.token_context().to_owned(); // TODO(AR) don't make a copy of the String with to_owned!
+                return Some(self.produce_token(SymbolName::S(string_value)));
+            } else {
+                self.context.reset(self.looked_ahead);
+                return None;
+            }
         }
     }
 
@@ -479,7 +486,8 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
                     //let value = self.tables.addOrGetString(self.token_context());
                     //return Some(self.produce_token(SymbolName::StringLiteral { value }));  // TODO(AR) store sub_tokens
                     let tc = self.token_context();  
-                    // strip the trailing quote
+                    // strip the leading and trailing quote
+                    //TODO(AR) record if the quotation was " or '
                     let string_value = tc[1..tc.len() - 1].to_owned();  // TODO(AR) don't make a copy of the String with to_owned!
                     return Some(self.produce_token(SymbolName::StringLiteral(string_value)));  // TODO(AR) store sub_tokens
                 }
@@ -493,6 +501,8 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
             } else if prev_quote {
                 // previous iteration was the end of the string
 
+                //TODO(AR) can we abstract this as it is a copy of the code above!
+
                 // c1 not part of the StringLiteral, record that we looked ahead by 1 char
 
                 //TODO(AR) what to do here?
@@ -505,6 +515,7 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
                 //return Some(self.produce_token(SymbolName::StringLiteral { value }));  // TODO(AR) store sub_tokens
                 let tc = self.token_context();
                 // strip the trailing quote
+                //TODO(AR) record if the quotation was " or '
                 let value = tc[1..tc.len() - 1].to_owned();  // TODO(AR) don't make a copy of the String with to_owned!
                 return Some(self.produce_token(SymbolName::StringLiteral(value)));  // TODO(AR) store sub_tokens
             } else {
