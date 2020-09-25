@@ -145,6 +145,10 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
             let offset = self.buffer.len() /*- 1*/ - self.looked_ahead;
             let maybe_c = Lexer::<XS, I>::char_at(&self.buffer, offset);  
             self.looked_ahead -= 1; // back up
+
+            // increment the context
+            self.context.length += 1;
+
             return maybe_c;
         } else {
             // read from the input source
@@ -407,11 +411,14 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
     /// This state starts when `c == '"' || c == '\''`.
     fn string_literal_state(&mut self, c: char) -> Option<Token> {
         let quote_mark = c;
-        let mut sub_tokens = Vec::<Token>::with_capacity(1_usize);  // assume that it is likely that most string literals have just one string run within them!
+
+        //TODO(AR) need to fix and reinstate the sub-tokens stuff 
+
+        // let mut sub_tokens = Vec::<Token>::with_capacity(1_usize);  // assume that it is likely that most string literals have just one string run within them!
 
         // switch `context` to a new sub-context
-        let mut string_context = self.context.clone();
-        self.context.reset(self.looked_ahead);
+        // let mut string_context = self.context.clone();
+        // self.context.reset(self.looked_ahead);
 
         let mut prev_quote = false;
 
@@ -427,13 +434,13 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
                     let maybe_token = self.switch_and_run(Lexer::<XS, I>::predefined_entity_ref_state, c1);  //TODO(AR) may raise error!
 
                     // extend `string_context` to cover the sub-context
-                    string_context.length += self.context.index - string_context.index;
+                    // string_context.length += self.context.index - string_context.index;
 
-                    if maybe_token.is_some() {
-                        sub_tokens.push(maybe_token.unwrap());
-                    } else {
-                        panic!(format!("Inavlid Ref within StringLiteral: {}", self.token_context_full()));
-                    }
+                    // if maybe_token.is_some() {
+                    //     sub_tokens.push(maybe_token.unwrap());
+                    // } else {
+                    //     panic!(format!("Inavlid Ref within StringLiteral: {}", self.token_context_full()));
+                    // }
                     continue;
                 }
 
@@ -446,13 +453,13 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
                     } else {
                         // char is an escape of the quote mark
 
-                        if c == '"' {  // TODO(AR) use a constant
-                            sub_tokens.push(self.produce_token(SymbolName::EscapeQuot));
-                        } else if c == '\'' {  // TODO(AR) use a constant
-                            sub_tokens.push(self.produce_token(SymbolName::EscapeApos))
-                        } else {
-                            panic!(format!("Inavlid escape within StringLiteral: {}", self.token_context_full()));
-                        }
+                        // if c == '"' {  // TODO(AR) use a constant
+                        //     sub_tokens.push(self.produce_token(SymbolName::EscapeQuot));
+                        // } else if c == '\'' {  // TODO(AR) use a constant
+                        //     sub_tokens.push(self.produce_token(SymbolName::EscapeApos))
+                        // } else {
+                        //     panic!(format!("Inavlid escape within StringLiteral: {}", self.token_context_full()));
+                        // }
 
                         prev_quote = false;
                         continue;
@@ -473,7 +480,7 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
                     //return Some(self.produce_token(SymbolName::StringLiteral { value }));  // TODO(AR) store sub_tokens
                     let tc = self.token_context();  
                     // strip the trailing quote
-                    let string_value = tc[..tc.len() - 2].to_owned();  // TODO(AR) don't make a copy of the String with to_owned!
+                    let string_value = tc[1..tc.len() - 1].to_owned();  // TODO(AR) don't make a copy of the String with to_owned!
                     return Some(self.produce_token(SymbolName::StringLiteral(string_value)));  // TODO(AR) store sub_tokens
                 }
 
@@ -498,7 +505,7 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
                 //return Some(self.produce_token(SymbolName::StringLiteral { value }));  // TODO(AR) store sub_tokens
                 let tc = self.token_context();
                 // strip the trailing quote
-                let value = tc[..tc.len() - 1].to_owned();  // TODO(AR) don't make a copy of the String with to_owned!
+                let value = tc[1..tc.len() - 1].to_owned();  // TODO(AR) don't make a copy of the String with to_owned!
                 return Some(self.produce_token(SymbolName::StringLiteral(value)));  // TODO(AR) store sub_tokens
             } else {
                 break;  // TODO(AR) should we instead raise an error here?

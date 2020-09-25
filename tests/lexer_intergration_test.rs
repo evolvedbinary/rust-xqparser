@@ -31,12 +31,17 @@ fn test_integer_literal() {
     let expected = vec![token(SymbolName::IntegerLiteral(integer(0)), 1, 1)];
     assert_eq!(expected, actual);
 
-    let actual = lex("  123 45\t67\n89  ");
+    let actual = lex("  123 45\t67\n89  \n");
     let expected = vec![
-        token(SymbolName::IntegerLiteral(integer(123)), 1, 5),
-        token(SymbolName::IntegerLiteral(integer(45)), 1, 8),
-        token(SymbolName::IntegerLiteral(integer(67)), 1, 11),
-        token(SymbolName::IntegerLiteral(integer(89)), 1, 14),
+        token(SymbolName::S("  ".to_owned()), 1, 3),
+        token(SymbolName::IntegerLiteral(integer(123)), 1, 6),
+        token(SymbolName::S(" ".to_owned()), 1, 7),
+        token(SymbolName::IntegerLiteral(integer(45)), 1, 9),
+        token(SymbolName::S("\t".to_owned()), 1, 10),
+        token(SymbolName::IntegerLiteral(integer(67)), 1, 12),
+        token(SymbolName::S("\n".to_owned()), 2, 1),
+        token(SymbolName::IntegerLiteral(integer(89)), 2, 3),
+        token(SymbolName::S("  \n".to_owned()), 3, 0),
     ];
     assert_eq!(expected, actual);
 }
@@ -116,6 +121,7 @@ fn test_string_literal() {
     let actual = lex("\"Adam\" \"Retter\"");
     let expected = vec![
         token(SymbolName::StringLiteral("Adam".to_owned()), 1, 7),
+        token(SymbolName::S(" ".to_owned()), 1, 8),
         token(SymbolName::StringLiteral("Retter".to_owned()), 1, 15)
     ];
     assert_eq!(expected, actual);
@@ -123,6 +129,7 @@ fn test_string_literal() {
     let actual = lex("'Adam' 'Retter'");
     let expected = vec![
         token(SymbolName::StringLiteral("Adam".to_owned()), 1, 7),
+        token(SymbolName::S(" ".to_owned()), 1, 8),
         token(SymbolName::StringLiteral("Retter".to_owned()), 1, 15)
     ];
     assert_eq!(expected, actual);
