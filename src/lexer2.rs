@@ -25,10 +25,10 @@ impl Location {
         }
     }
 
-    /// moves the current location to the next line
-    fn new_line(&mut self) {
-        self.line += 1;
-        self.column = 0;
+    /// moves the current location to the next line(s)
+    fn advance(&mut self, lines: u32, column: u32) {
+        self.line += lines;
+        self.column = column;
     }
 }
 
@@ -118,7 +118,7 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
             tables,
             buffer: String::new(),
             context: Context {index: 0, length: 0},
-            location: Location {line: 1, column: 0},
+            location: Location {line: 1, column: 1},
             looked_ahead: 0,
             process_fn: Lexer::<XS, I>::start_state
         }
@@ -156,9 +156,6 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
             // read from the input source
             let maybe_c = self.source.next();
             if maybe_c.is_some() {
-                // bump column number
-                self.location.column += 1;
-
                 // record the new character in our buffer
                 let c = maybe_c.unwrap();
                 self.buffer.push(c);
@@ -217,10 +214,16 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
             symbol_name,
             location: self.location
         };
-        self.context.reset(self.looked_ahead);
+        self.reset_for_next_token();
         return token;
     }
 
+    fn reset_for_next_token(&mut self) {
+        // bump column number
+        self.location.column += self.context.length as u32 - self.looked_ahead as u32;
+        // reset the buffer context
+        self.context.reset(self.looked_ahead);
+    }
 
     // state functions below...
 
@@ -260,9 +263,12 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
 
     /// https://www.w3.org/TR/xquery-31/#prod-xquery31-S
     fn whitespace_state(&mut self, c: char) -> Option<Token> {
+        let mut line_count = 0;
+        let mut ws_column_count = 1;
+
         if c == '\n'  {  // TODO(AR) use the constant from fn: is_whitespace
-            // bump line number and reset the column number
-            self.location.new_line(); // TODO(AR) defer to after producting the token - so it has the correct colum number
+            // record new line
+            line_count += 1;
         }
 
         loop {
@@ -273,8 +279,11 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
                 if self.xml_spec.is_whitespace(c1 as u32) {
 
                     if c1 == '\n'  {  // TODO(AR) use the constant from fn: is_whitespace
-                        // bump line number and reset the column number
-                        self.location.new_line(); // TODO(AR) defer to after producting the token - so it has the correct colum number
+                        // record new line
+                        line_count += 1;
+                    } else {
+                        // record additional ws column
+                        ws_column_count += 1;
                     }
 
                     // c1 is whitespace; check for next char...
@@ -286,13 +295,20 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
             }
             
             // found S
-            if !self.ignore_whitespace {
+            let token = if !self.ignore_whitespace {
                 let string_value = self.token_context().to_owned(); // TODO(AR) don't make a copy of the String with to_owned!
-                return Some(self.produce_token(SymbolName::S(string_value)));
+                Some(self.produce_token(SymbolName::S(string_value)))
             } else {
-                self.context.reset(self.looked_ahead);
-                return None;
+                self.reset_for_next_token();
+                None
+            };
+
+            // advance line number and reset/advance the column number
+            if line_count > 0 {
+                self.location.advance(line_count, ws_column_count);
             }
+
+            return token;
         }
     }
 
