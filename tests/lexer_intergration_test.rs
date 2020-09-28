@@ -221,6 +221,40 @@ fn test_string_literal() {
         token(SymbolName::StringLiteral("Retter".to_owned()), 1, 8)
     ];
     assert_eq!(expected, actual);
+
+    let actual = lex_no_ws("\t\"Adam\"\n\t\"Retter\"\n");
+    let expected = vec![
+        token(SymbolName::StringLiteral("Adam".to_owned()), 1, 2),
+        token(SymbolName::StringLiteral("Retter".to_owned()), 2, 2)
+    ];
+    assert_eq!(expected, actual);
+
+    let actual = lex("\t\"Adam\"\n\t\"Retter\"\n");
+    let expected = vec![
+        token(SymbolName::S("\t".to_owned()), 1, 1),
+        token(SymbolName::StringLiteral("Adam".to_owned()), 1, 2),
+        token(SymbolName::S("\n\t".to_owned()), 1, 8),
+        token(SymbolName::StringLiteral("Retter".to_owned()), 2, 2),
+        token(SymbolName::S("\n".to_owned()), 2, 10),
+    ];
+    assert_eq!(expected, actual);
+
+    let actual = lex_no_ws("\t'Adam'\n\t'Retter'\n");
+    let expected = vec![
+        token(SymbolName::StringLiteral("Adam".to_owned()), 1, 2),
+        token(SymbolName::StringLiteral("Retter".to_owned()), 2, 2)
+    ];
+    assert_eq!(expected, actual);
+
+    let actual = lex("\t'Adam'\n\t'Retter'\n");
+    let expected = vec![
+        token(SymbolName::S("\t".to_owned()), 1, 1),
+        token(SymbolName::StringLiteral("Adam".to_owned()), 1, 2),
+        token(SymbolName::S("\n\t".to_owned()), 1, 8),
+        token(SymbolName::StringLiteral("Retter".to_owned()), 2, 2),
+        token(SymbolName::S("\n".to_owned()), 2, 10),
+    ];
+    assert_eq!(expected, actual);
 }
 
 fn integer(num: i64) -> BigUint {
