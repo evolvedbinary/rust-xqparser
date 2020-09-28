@@ -1,11 +1,13 @@
 use std::io::{/*BufRead,*/ BufReader};
 use std::fs::File;
 
+mod common;
 mod xmlspec;
 mod xmlspec10;
 mod xmlnsspec;
 mod symbols;
 mod lexer2;
+
 
 //mod lexer;
 
@@ -20,11 +22,11 @@ fn main() {
     let input = "  123 45\t67\n89  ".chars();
 
     let xml_spec = xmlspec10::XmlSpecification_1_0::new();
-    let tables = symbols::Tables::new();
-    let mut l = lexer2::Lexer::new(xml_spec, input, false, tables);
+    let mut tables = symbols::Tables::new();
+    let mut l = lexer2::Lexer::new(xml_spec, input, false, &mut tables);
 
     while let Some(t) = l.next() {
-        println!("token={}", t.as_string());
+        println!("token={:?}", t);
     }
 
 

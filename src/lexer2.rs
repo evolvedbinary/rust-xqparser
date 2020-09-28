@@ -7,52 +7,36 @@ use std::str::FromStr;
 
 use crate::xmlspec::XmlSpecification;
 use crate::xmlnsspec;
-use crate::symbols::SymbolName;
+use crate::symbols::Token;
+use crate::symbols::TokenContext;
+use crate::symbols::TokenContextWithBigUint;
+use crate::symbols::TokenContextWithBigDecimal;
+use crate::symbols::TokenContextWithStringType;
 use crate::symbols::Tables;
+use crate::common::Extent;
+use crate::common::Location;
 
-/// A character position within the input
-#[derive(Copy, Clone, PartialEq, Eq, Debug)]
-pub struct Location {
-    line: u32,
-    column: u32
-}
 
-impl Location {
-    pub fn new(line: u32, column: u32) -> Location {
-        Location {
-            line,
-            column
-        }
-    }
+// #[derive(Debug, PartialEq, Eq)]
+// pub struct Token {
+//     symbol_name: SymbolName,
+//     location: Location
+// }
 
-    /// moves the current location to the next line(s)
-    fn advance(&mut self, lines: u32, column: u32) {
-        self.line += lines;
-        self.column = column;
-    }
-}
+// impl Token {
+//     pub fn new(symbol_name: SymbolName, location: Location) -> Token {
+//         Token {
+//             symbol_name,
+//             location
+//         }
+//     }
 
-/// A lexicographical token produced by the Lexer
-#[derive(Debug, PartialEq, Eq)]
-pub struct Token {
-    symbol_name: SymbolName,
-    location: Location
-}
-
-impl Token {
-    pub fn new(symbol_name: SymbolName, location: Location) -> Token {
-        Token {
-            symbol_name,
-            location
-        }
-    }
-
-    /// A string representation of the token
-    pub fn as_string(&self) -> String {
-        format!("<{:?}, TODO:symbolTablePtr>", self.symbol_name)
-        //return "<".to_owned().push_str(self.symbol_name);// + ">".to_owned()
-    }
-}
+//     /// A string representation of the token
+//     pub fn as_string(&self) -> String {
+//         format!("<{:?}, TODO:symbolTablePtr>", self.symbol_name)
+//         //return "<".to_owned().push_str(self.symbol_name);// + ">".to_owned()
+//     }
+// }
 
 /// The context of the Lexer.
 /// The context is a slice of the lexer's buffer.
@@ -84,68 +68,68 @@ impl Context {
 // trait LexerInput : Iterator<Item = char> {}
 
 /// Function type that represents a lexer state, and whose implementation processes characters for that state
-type ProcessFunction<XS, I> = fn(lexer: &mut Lexer<XS, I>, c: char) -> Option<Token>;
+type ProcessFunction<'tbl, XS, I> = fn(lexer: &mut Lexer<'tbl, XS, I>, c: char) -> Option<Token>;
 
 /// Lexer structure
-pub struct Lexer<XS: XmlSpecification, I: Iterator<Item = char>> {
+pub struct Lexer<'tbl, XS: XmlSpecification, I: Iterator<Item = char>> {
     xml_spec: XS,
     source: I,                  /// input source for the lexer to process
     ignore_whitespace: bool,    /// when true whitespace tokens are not returned by the lexer
-    tables: Tables,             /// tables for holding symbol attributes
+    tables: &'tbl mut Tables,             /// tables for holding symbol attributes
 
     // TODO(AR) consider keeping only a window of what we really need for processing and or error reporting
-    buffer: String,             /// append-only buffer which accumulates characters from the `source`
+    //buffer: String,             /// append-only buffer which accumulates characters from the `source`
 
-    context: Context,           /// the current index and length of the string within `buffer` that is being tokenized
+    context: Context,           /// the current index and length of the string within `Tables::buffer` that is being tokenized
     location: Location,         /// the current position within the source that the lexer is processing
 
     /// the distance that the lexer is looking ahead
     looked_ahead: usize,
 
     /// the current state function for processing a character
-    process_fn: ProcessFunction<XS, I>
+    process_fn: ProcessFunction<'tbl, XS, I>
 }
 
 /// Lexer implementation
-impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
+impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
 
     /// Creates a new instance of the Lexer
-    pub fn new(xml_spec: XS, source: I, ignore_whitespace: bool, tables: Tables) -> Lexer<XS, I> {
+    pub fn new(xml_spec: XS, source: I, ignore_whitespace: bool, tables: &'tbl mut Tables) -> Lexer<'tbl, XS, I> {
         Lexer {
             xml_spec,
             source,
             ignore_whitespace,
             tables,
-            buffer: String::new(),
+            // buffer: String::new(),
             context: Context {index: 0, length: 0},
-            location: Location {line: 1, column: 1},
+            location: Location(1, 1),
             looked_ahead: 0,
-            process_fn: Lexer::<XS, I>::start_state
+            process_fn: Self::start_state
         }
     }
 
     /// Switches the state to the new process function and immediately calls it on `c`
-    fn switch_and_run(&mut self, new_process_fn: ProcessFunction<XS, I>, c: char) -> Option<Token> {
+    fn switch_and_run(&mut self, new_process_fn: ProcessFunction<'tbl, XS, I>, c: char) -> Option<Token> {
         self.process_fn = new_process_fn;
         let result = (self.process_fn)(self, c);
 
         // restore initial state
-        self.process_fn = Lexer::<XS, I>::start_state;  // TODO(AR) is this enough of do we need a stack
+        self.process_fn = Self::start_state;  // TODO(AR) is this enough of do we need a stack
 
         return result;
     }
 
     // TODO(AR) is this the most efficient way getting a single character from a string?
-    fn char_at(s: &str, offset: usize) -> Option<char> {
-        return s.chars().nth(offset);
-    }
+    // fn char_at(s: &str, offset: usize) -> Option<char> {
+    //     return s.chars().nth(offset);
+    // }
 
     /// Reads the next character to be processed
     fn next_char(&mut self) -> Option<char> {
         if self.looked_ahead > 0 {
             // read from the lookahead
-            let offset = self.buffer.len() /*- 1*/ - self.looked_ahead;
-            let maybe_c = Lexer::<XS, I>::char_at(&self.buffer, offset);  
+            let offset = self.tables.buffer.len() - self.looked_ahead;
+            let maybe_c = self.tables.buffer.char_at(offset);  
             self.looked_ahead -= 1; // back up
 
             // increment the context
@@ -158,7 +142,7 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
             if maybe_c.is_some() {
                 // record the new character in our buffer
                 let c = maybe_c.unwrap();
-                self.buffer.push(c);
+                self.tables.buffer.push(c);
 
                 // increment the context
                 self.context.length += 1;
@@ -178,13 +162,13 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
     }
 
     /// Get the buffer context as a string for the token currently being processed
-    fn token_context_full(&mut self) -> &str {
-        &self.buffer[self.context.start()..self.context.end()]
+    fn buffer_context_full(&mut self) -> &str {
+        self.tables.buffer.slice(self.context.start(), self.context.end())
     }
 
     /// Get the buffer context (without look-ahead) as a string for the token currently being processed
-    fn token_context(&mut self) -> &str {
-        &self.buffer[self.context.start()..self.context.end() - self.looked_ahead]
+    fn buffer_context(&mut self) -> &str {
+        self.tables.buffer.slice(self.context.start(), self.context.end() - self.looked_ahead)
     }
 
     // TODO(AR) do we need this?
@@ -209,18 +193,53 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
     }
 
     /// Creates a token from the current buffer context
-    fn produce_token(&mut self, symbol_name: SymbolName) -> Token {
-        let token = Token {
-            symbol_name,
-            location: self.location
+    // fn produce_token(&mut self, symbol_name: SymbolName) -> Token {
+    //     let token = Token {
+    //         symbol_name,
+    //         location: self.location
+    //     };
+    //     self.reset_for_next_token();
+    //     return token;
+    // }
+
+    fn current_extent(&mut self) -> Extent {
+        Extent(self.context.start(), self.context.end() - self.looked_ahead)
+    }
+
+    fn produce_token_with_value<TC, T: Clone>(&mut self, token_context_with_value_fn: fn(TokenContext, T) -> TC, token_fn: fn(TC) -> Token, value: &T) -> Token {
+        let token_fn_with_value = |token_context| {
+            token_fn(token_context_with_value_fn(token_context, value.clone()))
         };
+        self.produce_token(token_fn_with_value)
+    }
+
+    fn produce_token_extent_with_value<TC, T: Clone>(&mut self, token_context_with_value_fn: fn(TokenContext, T) -> TC, token_fn: fn(TC) -> Token, extent: Extent, value: &T) -> Token {
+        let token_fn_with_value = |token_context| {
+            token_fn(token_context_with_value_fn(token_context, value.clone()))
+        };
+        self.produce_token_extent(token_fn_with_value, extent)
+    }
+
+    //fn produce_token(&mut self, token_fn: fn(TokenContext) -> Token) -> Token {
+    fn produce_token(&mut self, token_fn: impl Fn(TokenContext) -> Token) -> Token {
+        let extent = self.current_extent();
+        self.produce_token_extent(token_fn, extent)
+    }
+
+    fn produce_token_extent(&mut self, token_fn: impl Fn(TokenContext) -> Token, extent: Extent) -> Token {
+        let token_context = TokenContext(extent, self.location);
+        self.produce_token_of(token_fn, token_context)
+    }
+
+    // fn produce_token_of<TC>(&mut self, token_fn: fn(TC) -> Token, token_context: TC) -> Token {
+    fn produce_token_of<TC>(&mut self, token_fn: impl Fn(TC) -> Token, token_context: TC) -> Token {
         self.reset_for_next_token();
-        return token;
+        token_fn(token_context)
     }
 
     fn reset_for_next_token(&mut self) {
         // bump column number
-        self.location.column += self.context.length as u32 - self.looked_ahead as u32;
+        self.location.advance_column(self.context.length as u32 - self.looked_ahead as u32);
         // reset the buffer context
         self.context.reset(self.looked_ahead);
     }
@@ -296,8 +315,7 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
             
             // found S
             let token = if !self.ignore_whitespace {
-                let string_value = self.token_context().to_owned(); // TODO(AR) don't make a copy of the String with to_owned!
-                Some(self.produce_token(SymbolName::S(string_value)))
+                Some(self.produce_token(Token::S))
             } else {
                 self.reset_for_next_token();
                 None
@@ -343,12 +361,22 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
                 // c1 not digit, record that we looked ahead by 1 char
                 self.set_looked_ahead(1);  
             }
+
+// TokenContextWithBigUint.     fn(TokenContext, value) -> TokenContextWithBigUint
+// IntegerLiteral.              fn(tokenContextWithBigUint) -> Token
+
             
+
+
+            // produce_token_with_value(|token_context_builder, token_context, value| -> Token {
+            //     let  context_with_value = token_context_builder(token_context, value);
+            // }, Symbol::TokenContextWithBigUint, 1998877);
+
             // found IntegerLiteral
-            let string_value = self.token_context();
+            let string_value = self.buffer_context();
             match BigUint::parse_bytes(string_value.as_bytes(), 10) {
-                Some(value) => return Some(self.produce_token(SymbolName::IntegerLiteral(value))),
-                None => panic!(format!("unable to parse integer literal: '{}'", self.token_context_full()))
+                Some(value) => return Some(self.produce_token_with_value(TokenContextWithBigUint::new, Token::IntegerLiteral, &value)),
+                None => panic!(format!("unable to parse integer literal: '{}'", self.buffer_context_full()))
             }
         }
     }
@@ -381,9 +409,9 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
             }
             
             // found DecimalLiteral
-            match BigDecimal::from_str(self.token_context()) {
-                Ok(value) => return Some(self.produce_token(SymbolName::DecimalLiteral(value))),
-                Err(error_message) => panic!(format!("unable to parse decimal literal: '{}': {}", self.token_context_full(), error_message))
+            match BigDecimal::from_str(self.buffer_context()) {
+                Ok(value) => return Some(self.produce_token_with_value(TokenContextWithBigDecimal::new, Token::DecimalLiteral, &value)),
+                Err(error_message) => panic!(format!("unable to parse decimal literal: '{}': {}", self.buffer_context_full(), error_message))
             }
         }
     }
@@ -420,9 +448,9 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
             }
             
             // found DoubleLiteral
-            match BigDecimal::from_str(self.token_context()) {
-                Ok(value) => return Some(self.produce_token(SymbolName::DoubleLiteral(value))),
-                Err(error_message) => panic!(format!("unable to parse double literal: '{}': {}", self.token_context_full(), error_message))
+            match BigDecimal::from_str(self.buffer_context()) {
+                Ok(value) => return Some(self.produce_token_with_value(TokenContextWithBigDecimal::new, Token::DoubleLiteral, &value)),
+                Err(error_message) => panic!(format!("unable to parse double literal: '{}': {}", self.buffer_context_full(), error_message))
             }
         }
     }
@@ -498,14 +526,12 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
 
                     // found StringLiteral
 
-                    // TODO(AR) use if we change the `Lexer::buffer` from keeping all chars to only some
-                    //let value = self.tables.addOrGetString(self.token_context());
-                    //return Some(self.produce_token(SymbolName::StringLiteral { value }));  // TODO(AR) store sub_tokens
-                    let tc = self.token_context();  
-                    // strip the leading and trailing quote
-                    //TODO(AR) record if the quotation was " or '
-                    let string_value = tc[1..tc.len() - 1].to_owned();  // TODO(AR) don't make a copy of the String with to_owned!
-                    return Some(self.produce_token(SymbolName::StringLiteral(string_value)));  // TODO(AR) store sub_tokens
+                    // TODO(AR) store sub_tokens
+                    let is_quote = c == '"'; // TODO(AR) use a constant 
+                    // ignore start and end quote/apostrophe
+                    let extent = Extent(self.context.start() + 1, (self.context.end() - self.looked_ahead) - 1);
+                    
+                    return Some(self.produce_token_extent_with_value(TokenContextWithStringType::new, Token::StringLiteral, extent, &is_quote));
                 }
 
                 // TODO(AR) move to bottom as default!
@@ -526,14 +552,11 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
 
                 // found StringLiteral
 
-                // TODO(AR) use if we change the `Lexer::buffer` from keeping all chars to only some
-                //let value = self.tables.addOrGetString(self.token_context());
-                //return Some(self.produce_token(SymbolName::StringLiteral { value }));  // TODO(AR) store sub_tokens
-                let tc = self.token_context();
-                // strip the trailing quote
-                //TODO(AR) record if the quotation was " or '
-                let value = tc[1..tc.len() - 1].to_owned();  // TODO(AR) don't make a copy of the String with to_owned!
-                return Some(self.produce_token(SymbolName::StringLiteral(value)));  // TODO(AR) store sub_tokens
+                // TODO(AR) store sub_tokens
+                let is_quote = c == '"'; // TODO(AR) use a constant 
+                // ignore start and end quote/apostrophe
+                let extent = Extent(self.context.start() + 1, (self.context.end() - self.looked_ahead) - 1);
+                return Some(self.produce_token_extent_with_value(TokenContextWithStringType::new, Token::StringLiteral, extent, &is_quote));
             } else {
                 break;  // TODO(AR) should we instead raise an error here?
             }
@@ -573,7 +596,7 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
 
                 if (c1 == 'l' || c1 == 'g') && c2 == 't' && c3 == ';' {
                     // consumed: lt or gt
-                    return Some(self.produce_token(SymbolName::PredefinedEntityRef));  //TODO(AR) store in symbol table that this is a lt or gt
+                    return Some(self.produce_token(Token::PredefinedEntityRef));  //TODO(AR) store in symbol table that this is a lt or gt
                 }
 
                 if c1 == 'a' {
@@ -581,7 +604,7 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
                         // consumed: amp
                         let maybe_c4 = self.next_char();
                         if maybe_c4.is_some() && maybe_c4.unwrap() == ';' {
-                            return Some(self.produce_token(SymbolName::PredefinedEntityRef));  //TODO(AR) store in symbol table that this is an amp
+                            return Some(self.produce_token(Token::PredefinedEntityRef));  //TODO(AR) store in symbol table that this is an amp
                         }
                     }
 
@@ -595,7 +618,7 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
 
                             if c3 == 's' && c4 == ';' {
                                 // consumed: apos
-                                return Some(self.produce_token(SymbolName::PredefinedEntityRef));  //TODO(AR) store in symbol table that this is an apos
+                                return Some(self.produce_token(Token::PredefinedEntityRef));  //TODO(AR) store in symbol table that this is an apos
                             }
                         }
                     }
@@ -611,14 +634,14 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
 
                         if c3 == 't' && c4 == ';' {
                             // consumed: quot
-                            return Some(self.produce_token(SymbolName::PredefinedEntityRef));  //TODO(AR) store in symbol table that this is a quot
+                            return Some(self.produce_token(Token::PredefinedEntityRef));  //TODO(AR) store in symbol table that this is a quot
                         }
                     }
                 }
             }
         }
         
-        panic!(format!("invalid PredefinedEntityRef: {}", self.token_context_full()));
+        panic!(format!("invalid PredefinedEntityRef: {}", self.buffer_context_full()));
     }
 
     /// Processes a CharRef.
@@ -659,31 +682,31 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
                             if is_hexidecimal {
                                 let start = self.context.start() + 2;
                                 let end = self.context.end() - 3;
-                                let hex = &self.buffer[start..end];
+                                let hex = self.tables.buffer.slice(start, end);
                                 u32::from_str_radix(hex, 16).unwrap()
                             } else {
                                 // integer
                                 let start = self.context.start() + 1;
                                 let end = self.context.end() - 2;
-                                let int = &self.token_context()[start..end];
+                                let int = &self.buffer_context()[start..end];
                                 u32::from_str(int).unwrap()
                             };
 
                     if !self.xml_spec.wfc_legal_character(codepoint) {
-                        panic!(format!("Invalid codepoint in CharRef: {}", self.token_context_full()));
+                        panic!(format!("Invalid codepoint in CharRef: {}", self.buffer_context_full()));
                     }
                     
                     // TODO(AR) attach the codepoint to the produced Token... then we don't need to parse/check it again in the parser!
 
                     // end of CharRef
-                    return Some(self.produce_token(SymbolName::CharRef));  // TODO(AR) store in symbol table value of CharRef
+                    return Some(self.produce_token(Token::CharRef));  // TODO(AR) store in symbol table value of CharRef
                 }
 
                 // c1 not valid, record that we looked ahead by 1 char
                 self.set_looked_ahead(1);
             }
 
-            panic!(format!("invalid CharRef: {}", self.token_context()));
+            panic!(format!("invalid CharRef: {}", self.buffer_context()));
         }
     }
 
@@ -708,7 +731,7 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
                 if maybe_token.is_some() {
                     maybe_token.unwrap()
                 } else {
-                    panic!(format!("Inavlid BracedURILiteral within URIQualifiedName: {}", self.token_context()));
+                    panic!(format!("Inavlid BracedURILiteral within URIQualifiedName: {}", self.buffer_context()));
                 };
 
         
@@ -722,13 +745,13 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
                 if maybe_token.is_some() {
                     maybe_token.unwrap()
                 } else {
-                    panic!(format!("Inavlid NCName within URIQualifiedName: {}", self.token_context()));
+                    panic!(format!("Inavlid NCName within URIQualifiedName: {}", self.buffer_context()));
                 };
 
         //TODO(AR) do something with sub_token1 and sub_token2
         
         // found URIQualifiedName
-        return Some(self.produce_token(SymbolName::URIQualifiedName));  // TODO(AR) store value of URIQualifiedName
+        return Some(self.produce_token(Token::URIQualifiedName));  // TODO(AR) store value of URIQualifiedName
     }
 
     /// Processes a BracedURILiteral.
@@ -772,7 +795,7 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
                         if maybe_token.is_some() {
                             sub_tokens.push(maybe_token.unwrap());
                         } else {
-                            panic!(format!("Inavlid Ref within BracedURILiteral: {}", self.token_context()));
+                            panic!(format!("Inavlid Ref within BracedURILiteral: {}", self.buffer_context()));
                         }
                         continue;
                     }
@@ -786,7 +809,7 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
                     if c1 == '}' {
 
                         // found BracedURILiteral
-                        return Some(self.produce_token(SymbolName::BracedURILiteral));  // TODO(AR) store sub-tokens
+                        return Some(self.produce_token(Token::BracedURILiteral));  // TODO(AR) store sub-tokens
                     }
                 }
 
@@ -794,7 +817,7 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
                 self.set_looked_ahead(1);
             }
 
-            panic!(format!("invalid BracedURILiteral: {}", self.token_context()));
+            panic!(format!("invalid BracedURILiteral: {}", self.buffer_context()));
         }
     }
 
@@ -826,10 +849,10 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
                 self.set_looked_ahead(1);
 
                 // found NCName
-                return Some(self.produce_token(SymbolName::NCName));   // TODO(AR) store value of NCName in symboltable
+                return Some(self.produce_token(Token::NCName));   // TODO(AR) store value of NCName in symboltable
             }
 
-            panic!(format!("invalid NCName: {}", self.token_context()));
+            panic!(format!("invalid NCName: {}", self.buffer_context()));
         }   
     }
 
@@ -856,7 +879,7 @@ impl <XS: XmlSpecification, I: Iterator<Item = char>> Lexer<XS, I> {
     }
 }
 
-impl <XS: XmlSpecification, I: Iterator<Item = char>> Iterator for Lexer<XS, I> {
+impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Iterator for Lexer<'tbl, XS, I> {
     type Item = Token;
 
     //fn next(&mut self) -> Option<Token> {
