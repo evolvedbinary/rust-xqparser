@@ -65,24 +65,17 @@ impl Tables {
     // }
 }
 
-// TODO(AR) may need to convert this into a series of traits and impls
 /// A lexicographical token produced by the Lexer
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Token {
-    //TODO(AR) these values could be larger than a ptr - so we should (optionally) put them in tables too?
     IntegerLiteral(TokenContextWithBigUint),
     DecimalLiteral(TokenContextWithBigDecimal),
     DoubleLiteral(TokenContextWithBigDecimal),
     StringLiteral(TokenContextWithStringType),
 
-    // IntegerLiteral { value: BigUint},
-    // DecimalLiteral { value: BigDecimal},
-    // DoubleLiteral { value: BigDecimal},
-    // StringLiteral { value: String },  // TODO(AR) we should have a reference not a copy here!
-
     PredefinedEntityRef(TokenContext),
     CharRef(TokenContext),
-    URIQualifiedName(TokenContext),
+    URIQualifiedName(TokenContextWithSubTokens),
     BracedURILiteral(TokenContext),
     
     NCName(TokenContext),
@@ -91,7 +84,7 @@ pub enum Token {
     EscapeApos(TokenContext),
 
     // whitespace
-    S(TokenContext)   // TODO(AR) we should have a reference not a copy here!
+    S(TokenContext)
 }
 
 impl Token {
@@ -106,7 +99,6 @@ impl Token {
         match *&self {
             PredefinedEntityRef(tc)     |
             CharRef(tc)                 |
-            URIQualifiedName(tc)        |
             BracedURILiteral(tc)        |
             NCName(tc)                  |
             EscapeQuot(tc)              |
@@ -114,15 +106,18 @@ impl Token {
             S(tc)           
                 => tc.extent(),
 
+            URIQualifiedName(st)
+                => st.token_context.extent(),
+
             IntegerLiteral(bu) => bu.token_context.extent(),
             DecimalLiteral(bd) |
-            DoubleLiteral(bd) => bd.token_context.extent(),
+                DoubleLiteral(bd) => bd.token_context.extent(),
             StringLiteral(st) => st.token_context.extent()
         }
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokenContext (pub Extent, pub Location);
 
 impl TokenContext {
@@ -131,7 +126,7 @@ impl TokenContext {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokenContextWithBigUint {
     token_context: TokenContext,
     value: BigUint
@@ -146,7 +141,7 @@ impl TokenContextWithBigUint {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokenContextWithBigDecimal {
     token_context: TokenContext,
     value: BigDecimal
@@ -161,7 +156,7 @@ impl TokenContextWithBigDecimal {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokenContextWithStringType {
     token_context: TokenContext,
     is_quote: bool
@@ -172,6 +167,21 @@ impl TokenContextWithStringType {
         TokenContextWithStringType {
             token_context,
             is_quote
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TokenContextWithSubTokens {
+    token_context: TokenContext,
+    pub sub_tokens: Vec<Token>
+}
+
+impl TokenContextWithSubTokens {
+    pub fn new(token_context: TokenContext, sub_tokens: Vec<Token>) -> TokenContextWithSubTokens {
+        TokenContextWithSubTokens {
+            token_context,
+            sub_tokens
         }
     }
 }

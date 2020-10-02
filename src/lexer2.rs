@@ -12,6 +12,7 @@ use crate::symbols::TokenContext;
 use crate::symbols::TokenContextWithBigUint;
 use crate::symbols::TokenContextWithBigDecimal;
 use crate::symbols::TokenContextWithStringType;
+use crate::symbols::TokenContextWithSubTokens;
 use crate::symbols::Tables;
 use crate::common::Extent;
 use crate::common::Location;
@@ -220,6 +221,13 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
         self.produce_token_extent(token_fn_with_value, extent)
     }
 
+    fn produce_token_extent_location_with_value<TC, T: Clone>(&mut self, token_context_with_value_fn: fn(TokenContext, T) -> TC, token_fn: fn(TC) -> Token, extent: Extent, location: Location, value: &T) -> Token {
+        let token_fn_with_value = |token_context| {
+            token_fn(token_context_with_value_fn(token_context, value.clone()))
+        };
+        self.produce_token_extent_location(token_fn_with_value, extent, location)
+    }
+
     //fn produce_token(&mut self, token_fn: fn(TokenContext) -> Token) -> Token {
     fn produce_token(&mut self, token_fn: impl Fn(TokenContext) -> Token) -> Token {
         let extent = self.current_extent();
@@ -231,6 +239,11 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
         self.produce_token_of(token_fn, token_context)
     }
 
+    fn produce_token_extent_location(&mut self, token_fn: impl Fn(TokenContext) -> Token, extent: Extent, location: Location) -> Token {
+        let token_context = TokenContext(extent, location);
+        self.produce_token_of(token_fn, token_context)
+    }
+
     // fn produce_token_of<TC>(&mut self, token_fn: fn(TC) -> Token, token_context: TC) -> Token {
     fn produce_token_of<TC>(&mut self, token_fn: impl Fn(TC) -> Token, token_context: TC) -> Token {
         self.reset_for_next_token();
@@ -239,7 +252,9 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
 
     fn reset_for_next_token(&mut self) {
         // bump column number
-        self.location.advance_column(self.context.length as u32 - self.looked_ahead as u32);
+        // if self.context.length > 0 {
+            self.location.advance_column(self.context.length as u32 - self.looked_ahead as u32);
+        // }
         // reset the buffer context
         self.context.reset(self.looked_ahead);
     }
@@ -280,7 +295,11 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
         panic!(format!("unknown token: '{}'", c))
     }
 
+    /// Processes whitespace.
+    ///
     /// https://www.w3.org/TR/xquery-31/#prod-xquery31-S
+    ///
+    /// This state starts when `c` is one of: \s \t \r \n.
     fn whitespace_state(&mut self, c: char) -> Option<Token> {
         let mut line_count = 0;
         let mut ws_column_count = 1;
@@ -361,16 +380,6 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                 // c1 not digit, record that we looked ahead by 1 char
                 self.set_looked_ahead(1);  
             }
-
-// TokenContextWithBigUint.     fn(TokenContext, value) -> TokenContextWithBigUint
-// IntegerLiteral.              fn(tokenContextWithBigUint) -> Token
-
-            
-
-
-            // produce_token_with_value(|token_context_builder, token_context, value| -> Token {
-            //     let  context_with_value = token_context_builder(token_context, value);
-            // }, Symbol::TokenContextWithBigUint, 1998877);
 
             // found IntegerLiteral
             let string_value = self.buffer_context();
@@ -717,15 +726,15 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
     /// This state starts when `c == 'Q'`.
     fn uri_qualified_name_state(&mut self, c: char) -> Option<Token> {
         // switch `context` to a new sub-context
+        let uri_qualified_name_location = self.location.clone();
         let mut uri_qualified_name_context = self.context.clone();
         self.context.reset(self.looked_ahead);
-
 
         // 1. process BracedURILiteral
         let maybe_token = self.switch_and_run(Lexer::<XS, I>::braced_uri_literal_state, c);  //TODO(AR) may raise error!
 
         // extend `uri_qualified_name_context` to cover the sub-context
-        uri_qualified_name_context.length += self.context.index - uri_qualified_name_context.index;
+        uri_qualified_name_context.length = self.context.index - uri_qualified_name_context.index;
 
         let sub_token1 =
                 if maybe_token.is_some() {
@@ -734,12 +743,14 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                     panic!(format!("Inavlid BracedURILiteral within URIQualifiedName: {}", self.buffer_context()));
                 };
 
+        // adjust the line column
+        self.location.advance_column(1);
         
         // 2. process NCName
         let maybe_token = self.switch_and_run(Lexer::<XS, I>::nc_name_state, c);  //TODO(AR) may raise error!
 
         // extend `uri_qualified_name_context` to cover the sub-context
-        uri_qualified_name_context.length += self.context.index - uri_qualified_name_context.index;
+        uri_qualified_name_context.length = self.context.index - uri_qualified_name_context.index;
 
         let sub_token2 =
                 if maybe_token.is_some() {
@@ -747,11 +758,11 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                 } else {
                     panic!(format!("Inavlid NCName within URIQualifiedName: {}", self.buffer_context()));
                 };
-
-        //TODO(AR) do something with sub_token1 and sub_token2
         
         // found URIQualifiedName
-        return Some(self.produce_token(Token::URIQualifiedName));  // TODO(AR) store value of URIQualifiedName
+        let sub_tokens = vec![sub_token1, sub_token2];
+        let extent = Extent(uri_qualified_name_context.start(), uri_qualified_name_context.end());
+        return Some(self.produce_token_extent_location_with_value(TokenContextWithSubTokens::new, Token::URIQualifiedName, extent, uri_qualified_name_location, &sub_tokens));
     }
 
     /// Processes a BracedURILiteral.
@@ -764,8 +775,8 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
         let mut sub_tokens = Vec::<Token>::with_capacity(1_usize);
 
         // switch `context` to a new sub-context
-        let mut braced_uri_literal_context = self.context.clone();
-        self.context.reset(self.looked_ahead);
+        // let mut braced_uri_literal_context = self.context.clone();
+        // self.context.reset(self.looked_ahead);
 
         // TODO(AR) what other things can start with a 'Q' -- QName?
 
@@ -790,7 +801,7 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                         let maybe_token = self.switch_and_run(Lexer::<XS, I>::predefined_entity_ref_state, c1);  //TODO(AR) may raise error!
 
                         // extend `braced_uri_literal_context` to cover the sub-context
-                        braced_uri_literal_context.length += self.context.index - braced_uri_literal_context.index;
+                        // braced_uri_literal_context.length += self.context.index - braced_uri_literal_context.index;
 
                         if maybe_token.is_some() {
                             sub_tokens.push(maybe_token.unwrap());
@@ -809,7 +820,8 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                     if c1 == '}' {
 
                         // found BracedURILiteral
-                        return Some(self.produce_token(Token::BracedURILiteral));  // TODO(AR) store sub-tokens
+                        let extent = Extent(self.context.start() + 1, (self.context.end() - self.looked_ahead) - 1);
+                        return Some(self.produce_token_extent(Token::BracedURILiteral, extent));  // TODO(AR) store sub-tokens
                     }
                 }
 
@@ -822,7 +834,7 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
     }
 
 
-    /// Processes a NCName.
+    /// Processes an NCName.
     /// 
     /// https://www.w3.org/TR/xquery-31/#prod-xquery31-NCName
     fn nc_name_state(&mut self, _: char) -> Option<Token> {
@@ -836,23 +848,19 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
             if maybe_c1.is_some() {
                 let c1 = maybe_c1.unwrap();
 
-                if iteration == 1 {
-                    if xmlnsspec::is_nc_name_start_char(&self.xml_spec, c1 as u32) {
-                        continue;
-                    }
-                } else {
-                    if xmlnsspec::is_nc_name_char(&self.xml_spec, c1 as u32) {
-                        continue;
-                    }
+                if iteration == 1 && xmlnsspec::is_nc_name_start_char(&self.xml_spec, c1 as u32) {
+                    continue;
+                } else if xmlnsspec::is_nc_name_char(&self.xml_spec, c1 as u32) {
+                    continue;
+                } else if !self.xml_spec.is_whitespace(c1 as u32) {
+                    panic!(format!("invalid NCName: {}", self.buffer_context()));
                 }
 
                 self.set_looked_ahead(1);
-
-                // found NCName
-                return Some(self.produce_token(Token::NCName));   // TODO(AR) store value of NCName in symboltable
             }
 
-            panic!(format!("invalid NCName: {}", self.buffer_context()));
+            // found NCName
+            return Some(self.produce_token(Token::NCName));
         }   
     }
 

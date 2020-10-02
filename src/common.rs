@@ -17,6 +17,7 @@ impl Extent {
 }
 
 /// A character position within the input
+/// A tuple of (line, column)
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub struct Location(pub u32, pub u32);
 

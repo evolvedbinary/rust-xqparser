@@ -13,13 +13,9 @@ mod lexer2;
 
 fn main() {
 
-//    let input="(\r\nADAM\r\n)".chars();
+    let input = "  Q{http://ns.com}local1".chars();
 
-   //let input="12.345.67891012".chars(); // TODO(AR) is this valid xquery?
-
-    //let input = "\"Adam\" \"bob\"".chars(); // TODO(AR) is this valid xquery?
-
-    let input = "  123 45\t67\n89  ".chars();
+    // let input = "1234ADAM".chars();
 
     let xml_spec = xmlspec10::XmlSpecification_1_0::new();
     let mut tables = symbols::Tables::new();

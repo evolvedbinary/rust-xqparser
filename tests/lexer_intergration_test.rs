@@ -11,10 +11,12 @@ use num_bigint::ToBigUint;
 use rust_xqparser::xmlspec::XmlSpecification;
 use rust_xqparser::xmlspec10;
 use rust_xqparser::symbols::Token;
+use rust_xqparser::symbols::Token::*;
 use rust_xqparser::symbols::TokenContext;
 use rust_xqparser::symbols::TokenContextWithBigUint;
 use rust_xqparser::symbols::TokenContextWithBigDecimal;
 use rust_xqparser::symbols::TokenContextWithStringType;
+use rust_xqparser::symbols::TokenContextWithSubTokens;
 use rust_xqparser::symbols::Tables;
 use rust_xqparser::lexer2::Lexer;
 use rust_xqparser::common::Extent;
@@ -269,6 +271,130 @@ fn test_string_literal() {
     assert_eq!(actual, expected);
 }
 
+
+#[test]
+fn test_uri_braced_literal() {
+    let mut tables = Tables::new();
+
+    let actual = lex("Q{}local0", &mut tables);
+    let expected = vec![
+        token_l_st(Token::URIQualifiedName, "Q{}local0", Extent(0, 9), Location(1, 1), vec![
+            token_l(Token::BracedURILiteral, "", Extent(2, 2), Location(1, 1)),
+            token_l(Token::NCName, "local0", Extent(3, 9), Location(1, 4))
+        ])
+    ];
+    assert_eq!(actual, expected);
+
+    let actual = lex_no_ws("Q{}local0 Q{}local1", &mut tables);
+    let expected = vec![
+        token_l_st(Token::URIQualifiedName, "Q{}local0", Extent(0, 9), Location(1, 1), vec![
+            token_l(Token::BracedURILiteral, "", Extent(2, 2), Location(1, 1)),
+            token_l(Token::NCName, "local0", Extent(3, 9), Location(1, 4))
+        ]),
+        token_l_st(Token::URIQualifiedName, "Q{}local1", Extent(10, 19), Location(1, 11), vec![
+            token_l(Token::BracedURILiteral, "", Extent(12, 12), Location(1, 11)),
+            token_l(Token::NCName, "local1", Extent(13, 19), Location(1, 14))
+        ])
+    ];
+    assert_eq!(actual, expected);
+
+    let actual = lex("Q{}local0 Q{}local1", &mut tables);
+    let expected = vec![
+        token_l_st(Token::URIQualifiedName, "Q{}local0", Extent(0, 9), Location(1, 1), vec![
+            token_l(Token::BracedURILiteral, "", Extent(2, 2), Location(1, 1)),
+            token_l(Token::NCName, "local0", Extent(3, 9), Location(1, 4))
+        ]),
+        token_l(Token::S, " ", Extent(9, 10), Location(1, 10)),
+        token_l_st(Token::URIQualifiedName, "Q{}local1", Extent(10, 19), Location(1, 11), vec![
+            token_l(Token::BracedURILiteral, "", Extent(12, 12), Location(1, 11)),
+            token_l(Token::NCName, "local1", Extent(13, 19), Location(1, 14))
+        ])
+    ];
+    assert_eq!(actual, expected);
+
+    let actual = lex("Q{http://ns.com}local1", &mut tables);
+    let expected = vec![
+        token_l_st(Token::URIQualifiedName, "Q{http://ns.com}local1", Extent(0, 22), Location(1, 1), vec![
+            token_l(Token::BracedURILiteral, "http://ns.com", Extent(2, 15), Location(1, 1)),
+            token_l(Token::NCName, "local1", Extent(16, 22), Location(1, 17))
+        ])
+    ];
+    assert_eq!(actual, expected);
+
+    let actual = lex_no_ws(" Q{http://ns.com}local1", &mut tables);
+    let expected = vec![
+        token_l_st(Token::URIQualifiedName, "Q{http://ns.com}local1", Extent(1, 23), Location(1, 2), vec![
+            token_l(Token::BracedURILiteral, "http://ns.com", Extent(3, 16), Location(1, 2)),
+            token_l(Token::NCName, "local1", Extent(17, 23), Location(1, 18))
+        ])
+    ];
+    assert_eq!(actual, expected);
+
+    let actual = lex(" Q{http://ns.com}local1", &mut tables);
+    let expected = vec![
+        token_l(Token::S, " ", Extent(0, 1), Location(1, 1)),
+        token_l_st(Token::URIQualifiedName, "Q{http://ns.com}local1", Extent(1, 23), Location(1, 2), vec![
+            token_l(Token::BracedURILiteral, "http://ns.com", Extent(3, 16), Location(1, 2)),
+            token_l(Token::NCName, "local1", Extent(17, 23), Location(1, 18))
+        ])
+    ];
+    assert_eq!(actual, expected);
+
+    let actual = lex_no_ws("   Q{http://ns.com}local1", &mut tables);
+    let expected = vec![
+        token_l_st(Token::URIQualifiedName, "Q{http://ns.com}local1", Extent(3, 25), Location(1, 4), vec![
+            token_l(Token::BracedURILiteral, "http://ns.com", Extent(5, 18), Location(1, 4)),
+            token_l(Token::NCName, "local1", Extent(19, 25), Location(1, 20))
+        ])
+    ];
+    assert_eq!(actual, expected);
+
+    let actual = lex("   Q{http://ns.com}local1", &mut tables);
+    let expected = vec![
+        token_l(Token::S, "   ", Extent(0, 3), Location(1, 1)),
+        token_l_st(Token::URIQualifiedName, "Q{http://ns.com}local1", Extent(3, 25), Location(1, 4), vec![
+            token_l(Token::BracedURILiteral, "http://ns.com", Extent(5, 18), Location(1, 4)),
+            token_l(Token::NCName, "local1", Extent(19, 25), Location(1, 20))
+        ])
+    ];
+    assert_eq!(actual, expected);
+
+    let actual = lex_no_ws("\n  Q{http://ns.com}local1\n", &mut tables);
+    let expected = vec![
+        token_l_st(Token::URIQualifiedName, "Q{http://ns.com}local1", Extent(3, 25), Location(2, 3), vec![
+            token_l(Token::BracedURILiteral, "http://ns.com", Extent(5, 18), Location(2, 3)),
+            token_l(Token::NCName, "local1", Extent(19, 25), Location(2, 19))
+        ])
+    ];
+    assert_eq!(actual, expected);
+
+    let actual = lex("\n  Q{http://ns.com}local1\n", &mut tables);
+    let expected = vec![
+        token_l(Token::S, "\n  ", Extent(0, 3), Location(1, 1)),
+        token_l_st(Token::URIQualifiedName, "Q{http://ns.com}local1", Extent(3, 25), Location(2, 3), vec![
+            token_l(Token::BracedURILiteral, "http://ns.com", Extent(5, 18), Location(2, 3)),
+            token_l(Token::NCName, "local1", Extent(19, 25), Location(2, 19))
+        ]),
+        token_l(Token::S, "\n", Extent(25, 26), Location(2, 25)),
+    ];
+    assert_eq!(actual, expected);
+
+    let actual = lex("\n  Q{http://ns1.com}local1\nQ{http://ns2.com}local2", &mut tables);
+    let expected = vec![
+        token_l(Token::S, "\n  ", Extent(0, 3), Location(1, 1)),
+        token_l_st(Token::URIQualifiedName, "Q{http://ns1.com}local1", Extent(3, 26), Location(2, 3), vec![
+            token_l(Token::BracedURILiteral, "http://ns1.com", Extent(5, 19), Location(2, 3)),
+            token_l(Token::NCName, "local1", Extent(20, 26), Location(2, 20))
+        ]),
+        token_l(Token::S, "\n", Extent(26, 27), Location(2, 26)),
+        token_l_st(Token::URIQualifiedName, "Q{http://ns2.com}local2", Extent(27, 50), Location(3, 1), vec![
+            token_l(Token::BracedURILiteral, "http://ns2.com", Extent(29, 43), Location(3, 1)),
+            token_l(Token::NCName, "local2", Extent(44, 50), Location(3, 18))
+        ]),
+    ];
+    assert_eq!(actual, expected);
+}
+
 fn int(num: i64) -> BigUint {
     num.to_biguint().unwrap()
 }
@@ -287,21 +413,32 @@ fn dbl(num: &str) -> BigDecimal {
 #[derive(Debug)]
 pub struct ExpectedToken {
     pub token: Token,
-    pub literal: Option<String>
+    pub literal: Option<String>,
+    pub sub_tokens: Option<Vec<ExpectedToken>>
 }
 
 impl ExpectedToken {
     pub fn with(token: Token) -> ExpectedToken {
         ExpectedToken {
             token: token,
-            literal: None
+            literal: None,
+            sub_tokens: None
         }
     }
 
     pub fn with_literal(token: Token, literal: String) -> ExpectedToken {
         ExpectedToken {
             token: token,
-            literal: Some(literal)
+            literal: Some(literal),
+            sub_tokens: None
+        }
+    }
+
+    pub fn with_literal_and_sub_tokens(token: Token, literal: String, sub_tokens: Vec<ExpectedToken>) -> ExpectedToken {
+        ExpectedToken {
+            token: token,
+            literal: Some(literal),
+            sub_tokens: Some(sub_tokens)
         }
     }
 }
@@ -329,6 +466,11 @@ fn token_l(token_fn: fn(TokenContext) -> Token, value: &str, extent: Extent, loc
 /// Token with only an Extent e.g. no literal value check
 fn token_e(token_fn: fn(TokenContext) -> Token, extent: Extent, location: Location) -> ExpectedToken {
     ExpectedToken::with(token_fn(TokenContext(extent, location)))
+}
+
+/// Token with subtokens and additional literal value check
+fn token_l_st(token_fn: fn(TokenContextWithSubTokens) -> Token, value: &str, extent: Extent, location: Location, sub_tokens: Vec<ExpectedToken>) -> ExpectedToken {
+    ExpectedToken::with_literal_and_sub_tokens(token_fn(TokenContextWithSubTokens::new(TokenContext(extent, location), sub_tokens.iter().map(|st| st.token.clone()).collect())), value.to_string(), sub_tokens)
 }
 
 /// Lex the input and populate the tables
@@ -369,21 +511,19 @@ impl <'tbl> LexResult<'tbl> {
             tokens
         }
     }
-}
 
-impl <'tbl> PartialEq<Vec<ExpectedToken>> for LexResult<'tbl> {
-    fn eq(&self, other: &Vec<ExpectedToken>) -> bool {
-        if self.tokens.len() != other.len() {
+    fn tokens_eq(tables: &'tbl Tables, tokens: &Vec<Token>, other: &Vec<ExpectedToken>) -> bool {
+        if tokens.len() != other.len() {
             return false;
         } else {
-            for i in 0..self.tokens.len() {
-                let token = &self.tokens[i];
+            for i in 0..tokens.len() {
+                let token = &tokens[i];
                 let expected_token = &other[i];
 
                 let literals_match : bool = match &expected_token.literal {
                     Some(expected_literal) => {
                         let extent = token.extent();
-                        let actual_literal: &str = self.tables.buffer.slice(extent.from(), extent.to());
+                        let actual_literal: &str = tables.buffer.slice(extent.from(), extent.to());
                         expected_literal == actual_literal
                     },
                     None => true
@@ -391,12 +531,35 @@ impl <'tbl> PartialEq<Vec<ExpectedToken>> for LexResult<'tbl> {
 
                 if !literals_match {
                     return false
-                } else if expected_token.token != *token {
+                }
+
+                let sub_tokens_match : bool = match token {
+                    URIQualifiedName(tcst) => {
+                        match &expected_token.sub_tokens {
+                            Some(expected_sub_tokens) => Self::tokens_eq(tables, &tcst.sub_tokens, expected_sub_tokens),
+                            None if tcst.sub_tokens.len() == 0 => true,
+                            _ => false
+                        }
+                    },
+                    _ => true
+                };
+
+                if !sub_tokens_match {
+                    return false
+                }
+
+                if expected_token.token != *token {
                     return false
                 }
             }
 
             return true;
         }
+    }
+}
+
+impl <'tbl> PartialEq<Vec<ExpectedToken>> for LexResult<'tbl> {
+    fn eq(&self, other: &Vec<ExpectedToken>) -> bool {
+        Self::tokens_eq(self.tables, &self.tokens, other)
     }
 }
