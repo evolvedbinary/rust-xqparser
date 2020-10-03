@@ -86,11 +86,6 @@ impl Context {
     }
 }
 
-// trait LexerInput : Iterator<Item = char> {}
-
-/// Function type that represents a lexer state, and whose implementation processes characters for that state
-type ProcessFunction<'tbl, XS, I> = fn(lexer: &mut Lexer<'tbl, XS, I>, c: char) -> Option<Token>;
-
 /// Lexer structure
 pub struct Lexer<'tbl, XS: XmlSpecification, I: Iterator<Item = char>> {
     xml_spec: XS,
@@ -104,7 +99,7 @@ pub struct Lexer<'tbl, XS: XmlSpecification, I: Iterator<Item = char>> {
     looked_ahead: usize,
 
     /// the current state function for processing a character
-    process_fn: ProcessFunction<'tbl, XS, I>
+    process_fn: fn(lexer: &mut Self, c: char) -> Option<Token>
 }
 
 /// Lexer implementation
@@ -124,12 +119,14 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
     }
 
     /// Switches the state to the new process function and immediately calls it on `c`
-    fn switch_and_run(&mut self, new_process_fn: ProcessFunction<'tbl, XS, I>, c: char) -> Option<Token> {
+    fn switch_and_run(&mut self, new_process_fn: fn(lexer: &mut Self, c: char) -> Option<Token>, c: char) -> Option<Token> {
+        let prev_state_fn = self.process_fn;
+
         self.process_fn = new_process_fn;
         let result = (self.process_fn)(self, c);
 
         // restore initial state
-        self.process_fn = Self::start_state;  // TODO(AR) is this enough of do we need a stack
+        self.process_fn = prev_state_fn;
 
         return result;
     }
@@ -319,27 +316,27 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
     //fn start_state(&'a mut self, c: char) -> Option<Token> {
     fn start_state(&mut self, c: char) -> Option<Token> {
         if self.xml_spec.is_whitespace(c as u32) {
-            return self.switch_and_run(Lexer::<XS, I>::whitespace_state, c);
+            return self.switch_and_run(Self::whitespace_state, c);
         }
 
         // IntegerLiteral or (DecimalLiteral or Double Literal) starting with a digit
         if is_digit(c) {
-            return self.switch_and_run(Lexer::<XS, I>::integer_literal_state, c);
+            return self.switch_and_run(Self::integer_literal_state, c);
         }
 
         // Decimal Literal or Double Literal starting with a '.'
         if c == '.' {  // TODO(AR) use a constant 
-            return self.switch_and_run(Lexer::<XS, I>::decimal_literal_state, c)
+            return self.switch_and_run(Self::decimal_literal_state, c)
         }
 
         // StringLiteral
         if c == '"' || c == '\'' {  // TODO(AR) use a constant 
-            return self.switch_and_run(Lexer::<XS, I>::string_literal_state, c)
+            return self.switch_and_run(Self::string_literal_state, c)
         }
         
         // URIQualifiedName
         if c == 'Q' {
-            return self.switch_and_run(Lexer::<XS, I>::uri_qualified_name_state, c)
+            return self.switch_and_run(Self::uri_qualified_name_state, c)
         }
 
         panic!(format!("unknown token: '{}'", c))
@@ -421,11 +418,11 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
 
                 } else if c1 == '.' {  // TODO(AR) use a constant
                     // switch to DecimalLiteral
-                    return self.switch_and_run(Lexer::<XS, I>::decimal_literal_state, c1);
+                    return self.switch_and_run(Self::decimal_literal_state, c1);
                 
                 } else if c1 == 'e' || c1 == 'E' {  // TODO(AR) use a constant
                     // switch to DoubleLiteral
-                    return self.switch_and_run(Lexer::<XS, I>::double_literal_state, c1);
+                    return self.switch_and_run(Self::double_literal_state, c1);
                 }
 
                 // c1 not digit, record that we looked ahead by 1 char
@@ -461,7 +458,7 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
 
                 } else if c1 == 'e' || c1 == 'E' {  // TODO(AR) use a constant
                     // switch to DoubleLiteral
-                    return self.switch_and_run(Lexer::<XS, I>::double_literal_state, c1);
+                    return self.switch_and_run(Self::double_literal_state, c1);
                 }
 
                 // c1 not digit, record that we looked ahead by 1 char
@@ -542,7 +539,7 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                 // PredefinedEntityRef
                 if c1 == '&' {  // TODO(AR) use a constant
                     // switch to PredefinedEntityRef or CharRef
-                    let maybe_token = self.switch_and_run(Lexer::<XS, I>::predefined_entity_ref_state, c1);  //TODO(AR) may raise error!
+                    let maybe_token = self.switch_and_run(Self::predefined_entity_ref_state, c1);  //TODO(AR) may raise error!
 
                     // extend `string_context` to cover the sub-context
                     // string_context.length += self.context.index - string_context.index;
@@ -642,7 +639,7 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
             let c1: char = maybe_c1.unwrap();
 
             if c1 == '#' {
-                return self.switch_and_run(Lexer::<XS, I>::char_ref_state, c1);
+                return self.switch_and_run(Self::char_ref_state, c1);
             }
 
             let maybe_c2c3 = self.next_chars(3);
@@ -779,7 +776,7 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
         self.push_sub_context();
 
         // 1. process BracedURILiteral
-        let maybe_token = self.switch_and_run(Lexer::<XS, I>::braced_uri_literal_state, c);  //TODO(AR) may raise error!
+        let maybe_token = self.switch_and_run(Self::braced_uri_literal_state, c);  //TODO(AR) may raise error!
 
         let sub_token1 =
                 if maybe_token.is_some() {
@@ -793,7 +790,7 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
         self.current_context_mut().advance_column(1);
         
         // 2. process NCName
-        let maybe_token = self.switch_and_run(Lexer::<XS, I>::nc_name_state, c);  //TODO(AR) may raise error!
+        let maybe_token = self.switch_and_run(Self::nc_name_state, c);  //TODO(AR) may raise error!
 
         let sub_token2 =
                 if maybe_token.is_some() {
@@ -844,7 +841,7 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                     // PredefinedEntityRef
                     if c1 == '&' {  // TODO(AR) use a constant
                         // switch to PredefinedEntityRef or CharRef
-                        let maybe_token = self.switch_and_run(Lexer::<XS, I>::predefined_entity_ref_state, c1);  //TODO(AR) may raise error!
+                        let maybe_token = self.switch_and_run(Self::predefined_entity_ref_state, c1);  //TODO(AR) may raise error!
 
                         // extend `braced_uri_literal_context` to cover the sub-context
                         // braced_uri_literal_context.length += self.context.index - braced_uri_literal_context.index;
