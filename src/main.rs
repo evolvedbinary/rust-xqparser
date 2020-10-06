@@ -16,7 +16,7 @@ fn main() {
     //let input = "Q{adam&lt;retter}local1".chars();
 
 
-    let input = "Q{http://ns.com}local1".chars();
+    let input = "Q{adam&lt;retter}local1".chars();
 
     let xml_spec = xmlspec10::XmlSpecification_1_0::new();
     let mut tables = symbols::Tables::new();
@@ -27,12 +27,19 @@ fn main() {
     }
 
 
+    // ACTUAL
+    /*
+        URIQualifiedName(TokenContextWithSubTokens { token_context: TokenContext(Extent(0, 23), Location(1, 1)), sub_tokens: [
+            BracedURILiteral(TokenContextWithSubTokens { token_context: TokenContext(Extent(2, 16), Location(1, 1)), sub_tokens: [
+                UnnamedLiteral(TokenContext(Extent(2, 6), Location(1, 3))),
+                PredefinedEntityRef(TokenContext(Extent(6, 10), Location(1, 7))),
+                UnnamedLiteral(TokenContext(Extent(11, 16), Location(1, 12)))] }),
+            NCName(TokenContext(Extent(17, 23), Location(1, 18)))]
+    */
+
     // EXPECTED
     /*
-    URIQualifiedName(TokenContextWithSubTokens { token_context: TokenContext(Extent(0, 22), Location(1, 1)), sub_tokens: [
-        BracedURILiteral(TokenContextWithSubTokens { token_context: TokenContext(Extent(2, 15), Location(1, 1)), sub_tokens: [
-            UnnamedLiteral(TokenContext(Extent(2, 15), Location(1, 1)))] }),
-    NCName(TokenContext(Extent(16, 22), Location(1, 17)))]
+    
     */
 
 

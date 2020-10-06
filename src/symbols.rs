@@ -97,7 +97,7 @@ impl Token {
     //     //return "<".to_owned().push_str(self.symbol_name);// + ">".to_owned()
     // }
 
-    pub fn extent(&self) -> Extent {
+    pub fn extent(&self) -> &Extent {
         use self::Token::*;
         match *&self {
             PredefinedEntityRef(tc)     |
@@ -119,14 +119,95 @@ impl Token {
             StringLiteral(st) => st.token_context.extent()
         }
     }
+
+    pub fn extent_mut(&mut self) -> &mut Extent {
+        use self::Token::*;
+        match self {
+            PredefinedEntityRef(tc)     |
+            CharRef(tc)                 |
+            NCName(tc)                  |
+            EscapeQuot(tc)              |
+            EscapeApos(tc)              |
+            S(tc)                       |
+            UnnamedLiteral(tc)
+                => tc.extent_mut(),
+
+            URIQualifiedName(st)        |
+            BracedURILiteral(st)
+                => st.token_context.extent_mut(),
+
+            IntegerLiteral(bu) => bu.token_context.extent_mut(),
+            DecimalLiteral(bd) |
+                DoubleLiteral(bd) => bd.token_context.extent_mut(),
+            StringLiteral(st) => st.token_context.extent_mut()
+        }
+    }
+
+    pub fn location(&self) -> &Location {
+        use self::Token::*;
+        match *&self {
+            PredefinedEntityRef(tc)     |
+            CharRef(tc)                 |
+            NCName(tc)                  |
+            EscapeQuot(tc)              |
+            EscapeApos(tc)              |
+            S(tc)                       |
+            UnnamedLiteral(tc)
+                => tc.location(),
+
+            URIQualifiedName(st)        |
+            BracedURILiteral(st)
+                => st.token_context.location(),
+
+            IntegerLiteral(bu) => bu.token_context.location(),
+            DecimalLiteral(bd) |
+                DoubleLiteral(bd) => bd.token_context.location(),
+            StringLiteral(st) => st.token_context.location()
+        }
+    }
+
+    pub fn location_mut(&mut self) -> &mut Location {
+        use self::Token::*;
+        match self {
+            PredefinedEntityRef(tc)     |
+            CharRef(tc)                 |
+            NCName(tc)                  |
+            EscapeQuot(tc)              |
+            EscapeApos(tc)              |
+            S(tc)                       |
+            UnnamedLiteral(tc)
+                => tc.location_mut(),
+
+            URIQualifiedName(st)        |
+            BracedURILiteral(st)
+                => st.token_context.location_mut(),
+
+            IntegerLiteral(bu) => bu.token_context.location_mut(),
+            DecimalLiteral(bd) |
+                DoubleLiteral(bd) => bd.token_context.location_mut(),
+            StringLiteral(st) => st.token_context.location_mut()
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokenContext (pub Extent, pub Location);
 
 impl TokenContext {
-    fn extent(&self) -> Extent {
-        self.0
+    fn extent(&self) -> &Extent {
+        &self.0
+    }
+
+    fn extent_mut(&mut self) -> &mut Extent {
+        &mut self.0
+    }
+
+    fn location(&self) -> &Location {
+        &self.1
+    }
+
+    fn location_mut(&mut self) -> &mut Location {
+        &mut self.1
     }
 }
 
@@ -159,9 +240,9 @@ impl TokenContextWithBigDecimal {
         }
     }
 
-    pub fn value(&self) -> &BigDecimal {
-        &self.value
-    }
+    // pub fn value(&self) -> &BigDecimal {
+    //     &self.value
+    // }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
