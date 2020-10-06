@@ -17,6 +17,7 @@ use rust_xqparser::symbols::TokenContextWithBigUint;
 use rust_xqparser::symbols::TokenContextWithBigDecimal;
 use rust_xqparser::symbols::TokenContextWithStringType;
 use rust_xqparser::symbols::TokenContextWithSubTokens;
+use rust_xqparser::symbols::TokenContextWithUint32;
 use rust_xqparser::symbols::Tables;
 use rust_xqparser::lexer2::Lexer;
 use rust_xqparser::common::Extent;
@@ -574,7 +575,80 @@ fn test_uri_braced_literal() {
     ];
     assert_eq!(actual, expected);
     
-    // TODO(AR) CharRef
+    let actual = lex("Q{&#160;adam}local1", &mut tables);
+    let expected = vec![
+        token_l_st(Token::URIQualifiedName, "Q{&#160;adam}local1", Extent(0, 19), Location(1, 1), vec![
+            token_l_st(Token::BracedURILiteral, "&#160;adam", Extent(2, 12), Location(1, 1), vec![
+                token_u32(Token::CharRef, u32("&#160;"), Extent(2, 8), Location(1, 3)),    
+                token_l(Token::UnnamedLiteral, "adam", Extent(8, 12), Location(1, 9)),
+            ]),
+            token_l(Token::NCName, "local1", Extent(13, 19), Location(1, 14))
+        ])
+    ];
+    assert_eq!(actual, expected);
+
+    let actual = lex("Q{adam&#160;retter}local1", &mut tables);
+    let expected = vec![
+        token_l_st(Token::URIQualifiedName, "Q{adam&#160;retter}local1", Extent(0, 25), Location(1, 1), vec![
+            token_l_st(Token::BracedURILiteral, "adam&#160;retter", Extent(2, 18), Location(1, 1), vec![
+                token_l(Token::UnnamedLiteral, "adam", Extent(2, 6), Location(1, 3)),
+                token_u32(Token::CharRef, u32("&#160;"), Extent(6, 12), Location(1, 7)),
+                token_l(Token::UnnamedLiteral, "retter", Extent(12, 18), Location(1, 13))
+            ]),
+            token_l(Token::NCName, "local1", Extent(19, 25), Location(1, 20))
+        ])
+    ];
+    assert_eq!(actual, expected);
+
+    let actual = lex("Q{&#xa0;adam}local1", &mut tables);
+    let expected = vec![
+        token_l_st(Token::URIQualifiedName, "Q{&#xa0;adam}local1", Extent(0, 19), Location(1, 1), vec![
+            token_l_st(Token::BracedURILiteral, "&#xa0;adam", Extent(2, 12), Location(1, 1), vec![
+                token_u32(Token::CharRef, u32("&#xa0;"), Extent(2, 8), Location(1, 3)),    
+                token_l(Token::UnnamedLiteral, "adam", Extent(8, 12), Location(1, 9)),
+            ]),
+            token_l(Token::NCName, "local1", Extent(13, 19), Location(1, 14))
+        ])
+    ];
+    assert_eq!(actual, expected);
+
+    let actual = lex("Q{adam&#xa0;retter}local1", &mut tables);
+    let expected = vec![
+        token_l_st(Token::URIQualifiedName, "Q{adam&#xa0;retter}local1", Extent(0, 25), Location(1, 1), vec![
+            token_l_st(Token::BracedURILiteral, "adam&#xa0;retter", Extent(2, 18), Location(1, 1), vec![
+                token_l(Token::UnnamedLiteral, "adam", Extent(2, 6), Location(1, 3)),
+                token_u32(Token::CharRef, u32("&#xa0;"), Extent(6, 12), Location(1, 7)),
+                token_l(Token::UnnamedLiteral, "retter", Extent(12, 18), Location(1, 13))
+            ]),
+            token_l(Token::NCName, "local1", Extent(19, 25), Location(1, 20))
+        ])
+    ];
+    assert_eq!(actual, expected);
+
+    let actual = lex("Q{&#xA0;adam}local1", &mut tables);
+    let expected = vec![
+        token_l_st(Token::URIQualifiedName, "Q{&#xA0;adam}local1", Extent(0, 19), Location(1, 1), vec![
+            token_l_st(Token::BracedURILiteral, "&#xA0;adam", Extent(2, 12), Location(1, 1), vec![
+                token_u32(Token::CharRef, u32("&#xA0;"), Extent(2, 8), Location(1, 3)),    
+                token_l(Token::UnnamedLiteral, "adam", Extent(8, 12), Location(1, 9)),
+            ]),
+            token_l(Token::NCName, "local1", Extent(13, 19), Location(1, 14))
+        ])
+    ];
+    assert_eq!(actual, expected);
+
+    let actual = lex("Q{adam&#xA0;retter}local1", &mut tables);
+    let expected = vec![
+        token_l_st(Token::URIQualifiedName, "Q{adam&#xA0;retter}local1", Extent(0, 25), Location(1, 1), vec![
+            token_l_st(Token::BracedURILiteral, "adam&#xA0;retter", Extent(2, 18), Location(1, 1), vec![
+                token_l(Token::UnnamedLiteral, "adam", Extent(2, 6), Location(1, 3)),
+                token_u32(Token::CharRef, u32("&#xA0;"), Extent(6, 12), Location(1, 7)),
+                token_l(Token::UnnamedLiteral, "retter", Extent(12, 18), Location(1, 13))
+            ]),
+            token_l(Token::NCName, "local1", Extent(19, 25), Location(1, 20))
+        ])
+    ];
+    assert_eq!(actual, expected);
 }
 
 fn int(num: i64) -> BigUint {
@@ -587,6 +661,17 @@ fn dec(num: f32) -> BigDecimal {
 
 fn dbl(num: &str) -> BigDecimal {
     BigDecimal::from_str(num).unwrap()
+}
+
+fn u32(num: &str) -> u32 {
+    let s = num.to_owned();
+    if s.chars().nth(2).unwrap() == 'x' {
+        let hex = &s[3..s.len() - 1];
+        u32::from_str_radix(hex, 16).unwrap()
+    } else {
+        let int = &s[2..s.len() - 1];
+        u32::from_str(int).unwrap()
+    }
 }
 
 /// A Token that is expected to be return from the Lexer
@@ -633,6 +718,10 @@ fn token_i(token_fn: fn(TokenContextWithBigUint) -> Token, value: BigUint, exten
 /// Token with big decimal value check
 fn token_d(token_fn: fn(TokenContextWithBigDecimal) -> Token, value: BigDecimal, extent: Extent, location: Location) -> ExpectedToken {
     ExpectedToken::with(token_fn(TokenContextWithBigDecimal::new(TokenContext(extent, location), value)))
+}
+
+fn token_u32(token_fn: fn(TokenContextWithUint32) -> Token, value: u32, extent: Extent, location: Location) -> ExpectedToken {
+    ExpectedToken::with(token_fn(TokenContextWithUint32::new(TokenContext(extent, location), value)))
 }
 
 /// Token with string type check and literal value check

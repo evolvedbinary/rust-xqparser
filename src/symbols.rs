@@ -74,7 +74,7 @@ pub enum Token {
     StringLiteral(TokenContextWithStringType),
 
     PredefinedEntityRef(TokenContext),
-    CharRef(TokenContext),
+    CharRef(TokenContextWithUint32),
     URIQualifiedName(TokenContextWithSubTokens),
     BracedURILiteral(TokenContextWithSubTokens),
     
@@ -101,7 +101,6 @@ impl Token {
         use self::Token::*;
         match *&self {
             PredefinedEntityRef(tc)     |
-            CharRef(tc)                 |
             NCName(tc)                  |
             EscapeQuot(tc)              |
             EscapeApos(tc)              |
@@ -116,7 +115,9 @@ impl Token {
             IntegerLiteral(bu) => bu.token_context.extent(),
             DecimalLiteral(bd) |
                 DoubleLiteral(bd) => bd.token_context.extent(),
-            StringLiteral(st) => st.token_context.extent()
+            StringLiteral(st) => st.token_context.extent(),
+
+            CharRef(u) => u.token_context.extent()
         }
     }
 
@@ -124,7 +125,6 @@ impl Token {
         use self::Token::*;
         match self {
             PredefinedEntityRef(tc)     |
-            CharRef(tc)                 |
             NCName(tc)                  |
             EscapeQuot(tc)              |
             EscapeApos(tc)              |
@@ -139,7 +139,9 @@ impl Token {
             IntegerLiteral(bu) => bu.token_context.extent_mut(),
             DecimalLiteral(bd) |
                 DoubleLiteral(bd) => bd.token_context.extent_mut(),
-            StringLiteral(st) => st.token_context.extent_mut()
+            StringLiteral(st) => st.token_context.extent_mut(),
+
+            CharRef(u) => u.token_context.extent_mut()
         }
     }
 
@@ -147,7 +149,6 @@ impl Token {
         use self::Token::*;
         match *&self {
             PredefinedEntityRef(tc)     |
-            CharRef(tc)                 |
             NCName(tc)                  |
             EscapeQuot(tc)              |
             EscapeApos(tc)              |
@@ -162,7 +163,9 @@ impl Token {
             IntegerLiteral(bu) => bu.token_context.location(),
             DecimalLiteral(bd) |
                 DoubleLiteral(bd) => bd.token_context.location(),
-            StringLiteral(st) => st.token_context.location()
+            StringLiteral(st) => st.token_context.location(),
+
+            CharRef(u) => u.token_context.location()
         }
     }
 
@@ -170,7 +173,6 @@ impl Token {
         use self::Token::*;
         match self {
             PredefinedEntityRef(tc)     |
-            CharRef(tc)                 |
             NCName(tc)                  |
             EscapeQuot(tc)              |
             EscapeApos(tc)              |
@@ -185,7 +187,9 @@ impl Token {
             IntegerLiteral(bu) => bu.token_context.location_mut(),
             DecimalLiteral(bd) |
                 DoubleLiteral(bd) => bd.token_context.location_mut(),
-            StringLiteral(st) => st.token_context.location_mut()
+            StringLiteral(st) => st.token_context.location_mut(),
+
+            CharRef(u) => u.token_context.location_mut()
         }
     }
 }
@@ -208,6 +212,21 @@ impl TokenContext {
 
     fn location_mut(&mut self) -> &mut Location {
         &mut self.1
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TokenContextWithUint32 {
+    token_context: TokenContext,
+    value: u32
+}
+
+impl TokenContextWithUint32 {
+    pub fn new(token_context: TokenContext, value: u32) -> TokenContextWithUint32 {
+        TokenContextWithUint32 {
+            token_context,
+            value
+        }
     }
 }
 

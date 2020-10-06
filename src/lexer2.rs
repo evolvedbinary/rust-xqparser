@@ -13,6 +13,7 @@ use crate::symbols::TokenContextWithBigUint;
 use crate::symbols::TokenContextWithBigDecimal;
 use crate::symbols::TokenContextWithStringType;
 use crate::symbols::TokenContextWithSubTokens;
+use crate::symbols::TokenContextWithUint32;
 use crate::symbols::Tables;
 use crate::common::Extent;
 use crate::common::Location;
@@ -691,6 +692,9 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
         let mut iteration = 0_usize;
         let mut is_hexidecimal = false;
         
+        // make a copy of the context
+        let start_context = self.context.clone();
+
         // TODO(AR) use constants instead of literal chars below
 
         loop {
@@ -715,19 +719,18 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                 }
 
                 if c1 == ';' {
+
+                    let extent = Extent(start_context.end_ex() - 2, self.current_extent().1);
+
                     // check codepoint as per `WFC: Legal Character`
                     let codepoint =
                             if is_hexidecimal {
-                                let start = self.context.start() + 2;
-                                let end = self.context.end() - 3;
-                                let hex = self.tables.buffer.slice(start, end);
-                                u32::from_str_radix(hex, 16).unwrap()
+                                let literal_value = self.tables.buffer.slice(extent.0 + 3, extent.1 - 1);
+                                u32::from_str_radix(literal_value, 16).unwrap()
                             } else {
                                 // integer
-                                let start = self.context.start() + 1;
-                                let end = self.context.end() - 2;
-                                let int = self.tables.buffer.slice(start, end);
-                                u32::from_str(int).unwrap()
+                                let literal_value = self.tables.buffer.slice(extent.0 + 2, extent.1 - 1);
+                                u32::from_str(literal_value).unwrap()
                             };
 
                     if !self.xml_spec.wfc_legal_character(codepoint) {
@@ -735,8 +738,7 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                     }
 
                     // end of CharRef
-                    let extent = Extent(999, 999);
-                    return Some(self.produce_token_extent(Token::CharRef, extent));  // TODO(AR) store in symbol table value of CharRef
+                    return Some(self.produce_token_extent_with_value(TokenContextWithUint32::new, Token::CharRef, extent, &codepoint));
                 }
 
                 // c1 not valid, record that we looked ahead by 1 char
