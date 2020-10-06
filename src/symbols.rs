@@ -76,7 +76,7 @@ pub enum Token {
     PredefinedEntityRef(TokenContext),
     CharRef(TokenContext),
     URIQualifiedName(TokenContextWithSubTokens),
-    BracedURILiteral(TokenContext),
+    BracedURILiteral(TokenContextWithSubTokens),
     
     NCName(TokenContext),
 
@@ -84,7 +84,10 @@ pub enum Token {
     EscapeApos(TokenContext),
 
     // whitespace
-    S(TokenContext)
+    S(TokenContext),
+
+    // Used for sub-tokens
+    UnnamedLiteral(TokenContext)
 }
 
 impl Token {
@@ -99,14 +102,15 @@ impl Token {
         match *&self {
             PredefinedEntityRef(tc)     |
             CharRef(tc)                 |
-            BracedURILiteral(tc)        |
             NCName(tc)                  |
             EscapeQuot(tc)              |
             EscapeApos(tc)              |
-            S(tc)           
+            S(tc)                       |
+            UnnamedLiteral(tc)
                 => tc.extent(),
 
-            URIQualifiedName(st)
+            URIQualifiedName(st)        |
+            BracedURILiteral(st)
                 => st.token_context.extent(),
 
             IntegerLiteral(bu) => bu.token_context.extent(),
@@ -153,6 +157,10 @@ impl TokenContextWithBigDecimal {
             token_context,
             value
         }
+    }
+
+    pub fn value(&self) -> &BigDecimal {
+        &self.value
     }
 }
 

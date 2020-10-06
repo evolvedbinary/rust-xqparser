@@ -13,9 +13,10 @@ mod lexer2;
 
 fn main() {
 
-    let input = "  Q{http://ns.com}local1".chars();
+    //let input = "Q{adam&lt;retter}local1".chars();
 
-    // let input = "1234ADAM".chars();
+
+    let input = "Q{http://ns.com}local1".chars();
 
     let xml_spec = xmlspec10::XmlSpecification_1_0::new();
     let mut tables = symbols::Tables::new();
@@ -26,15 +27,14 @@ fn main() {
     }
 
 
+    // EXPECTED
+    /*
+    URIQualifiedName(TokenContextWithSubTokens { token_context: TokenContext(Extent(0, 22), Location(1, 1)), sub_tokens: [
+        BracedURILiteral(TokenContextWithSubTokens { token_context: TokenContext(Extent(2, 15), Location(1, 1)), sub_tokens: [
+            UnnamedLiteral(TokenContext(Extent(2, 15), Location(1, 1)))] }),
+    NCName(TokenContext(Extent(16, 22), Location(1, 17)))]
+    */
+
+
     // let mut f = BufReader::new(File::open("/tmp/input.txt").expect("open failed"));
-
-    // let input = ['a', 'b', 'c'].iter();
-
-//    let input="(\r\nADAM\r\n)".chars();
-
-//    let mut l = lexer::Lexer::new(input);
-   
-//    while let Some(mut t) = l.next() {
-//        println!("token={}", t.as_string());
-//    }
 }

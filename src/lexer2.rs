@@ -47,10 +47,15 @@ struct Context {
     // buffer
     index: usize,
     length: usize,
+    looked_ahead: usize,
 
     // location
     line: u32,
     column: u32
+}
+
+fn TRACE(msg: std::fmt::Arguments) {
+    // println!("{}", msg);
 }
 
 impl Context {
@@ -66,8 +71,10 @@ impl Context {
 
     /// prepare the context for processing a new token
     fn reset(&mut self, looked_ahead: usize) {
+        TRACE(format_args!("## reset_start\t\t\t\tidx: {}, len: {}, la: {}", self.index, self.length, looked_ahead));
         self.index = self.index + self.length - looked_ahead;
         self.length = 0;
+        TRACE(format_args!("## reset_end\t\t\t\tidx: {}, len: {}, la: {}", self.index, self.length, looked_ahead));
     }
 
     /// moves the current location to the next line(s)
@@ -95,6 +102,8 @@ pub struct Lexer<'tbl, XS: XmlSpecification, I: Iterator<Item = char>> {
 
     context: Vec<Context>, /// the current index and length of the string within `Tables::buffer` that is being tokenized and its line and column number
 
+    temp: Vec<Context>,  // TODO(AR) temp context
+
     /// the distance that the lexer is looking ahead
     looked_ahead: usize,
 
@@ -112,24 +121,65 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
             source,
             ignore_whitespace,
             tables,
-            context: vec![Context {index: 0, length: 0, line: 1, column: 1}],
+            context: vec![Context {index: 0, length: 0, looked_ahead: 0, line: 1, column: 1}],
+            temp: vec![],  // TODO(AR) temp
             looked_ahead: 0,
             process_fn: Self::start_state
         }
     }
 
-    /// Switches the state to the new process function and immediately calls it on `c`
+
     fn switch_and_run(&mut self, new_process_fn: fn(lexer: &mut Self, c: char) -> Option<Token>, c: char) -> Option<Token> {
+        self.switch_and_run_new(new_process_fn, c, true)
+    }
+
+    /// Switches the state to the new process function and immediately calls it on `c`
+    fn switch_and_run_new(&mut self, new_process_fn: fn(lexer: &mut Self, c: char) -> Option<Token>, c: char, new_context: bool) -> Option<Token> {
         let prev_state_fn = self.process_fn;
 
         self.process_fn = new_process_fn;
+
+// LOOK HERE ADAM!!!
+
+//TODO(AR) what about if we took a flag about whether to push/pop the context?
+// for example in IntegerLiteral where we then go to decimal or double literal - we likely
+//don't want to push/pop the context
+
+
+
+        // TODO(AR) temp context
+        if new_context {
+            let ctx_copy = self.current_context().clone();
+            self.temp.push(ctx_copy);
+        }
+
         let result = (self.process_fn)(self, c);
+
+        // TODO(AR) temp context  -- perhas this should be in produce_token()? with a check here that to make sure we pop if result is None
+        if new_context {
+            self.temp.pop();
+        }
+        // let state_context = self.temp.pop();
+        // match &result {
+        //     Some(token) => self.update_extent(token, &state_context.unwrap()),
+        //     None => ()
+        // }
 
         // restore initial state
         self.process_fn = prev_state_fn;
 
         return result;
     }
+
+    // fn update_extent(&self, token: &Token, state_context: &Context) {
+    //     let start_index = state_context.index;
+    //     let end_index = if self.current_context().length == 0 { self.current_context().index - 1 } else { self.current_context().index };
+    //     let length = (end_index - start_index) + self.looked_ahead; // taken from pop_sub_context
+    //     let extent = Extent(start_index, (start_index + length) - self.looked_ahead);  // taken from current_extent i.e. (context.end()) - looked_ahead
+        
+    //     //println!("{:?}", token);
+    //     //println!("NEW {:?}\n", extent);
+    // }
 
     fn current_context(&self) -> &Context {
         match self.context.last() {
@@ -146,22 +196,32 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
     }
 
     fn push_sub_context(&mut self) {
-        let mut sub_context = self.current_context().clone();
-        sub_context.reset(self.looked_ahead);
-        self.context.push(sub_context);
+        // let mut sub_context = self.current_context().clone();
+        // TRACE(format_args!("** PUSH CTX\t\t\t\tidx: {}, len: {}, la: {}", sub_context.index, sub_context.length, self.looked_ahead));
+        // sub_context.reset(self.looked_ahead);
+        // TRACE(format_args!("** PUSHED SUB_CTX\t\t\tidx: {}, len: {}, la: {}", sub_context.index, sub_context.length, self.looked_ahead));
+        // self.context.push(sub_context);
     }
 
     fn pop_sub_context(&mut self) {
-        let looked_ahead = self.looked_ahead;
-        match self.context.pop() {
-            Some(sub_context) => {
-                let mut outer_context = self.current_context_mut();
-                outer_context.length = (sub_context.index - outer_context.index) + looked_ahead;  //TODO(AR) temp
+        // let looked_ahead = self.looked_ahead;
+        // match self.context.pop() {
+        //     Some(sub_context) => {
 
-                // outer_context.set_line_column(sub_context.line, sub_context.column);
-            },
-            None => panic!("No context")
-        }
+        //         TRACE(format_args!("** POP SUB_CTX\t\t\t\tidx: {}, len: {}, la: {}", sub_context.index, sub_context.length, looked_ahead));
+
+        //         let mut outer_context = self.current_context_mut();
+
+        //         TRACE(format_args!("**     CTX\t\t\t\tidx: {}, len: {}, la: {}", outer_context.index, outer_context.length, looked_ahead));
+
+        //         outer_context.length = (sub_context.index - outer_context.index) + looked_ahead;  //TODO(AR) temp
+
+        //         TRACE(format_args!("**     ADJ_CTX\t\t\t\tidx: {}, len: {}, la: {}", outer_context.index, outer_context.length, looked_ahead));
+
+        //         // outer_context.set_line_column(sub_context.line, sub_context.column);
+        //     },
+        //     None => panic!("No context")
+        // }
     }
 
     // TODO(AR) is this the most efficient way getting a single character from a string?
@@ -171,6 +231,9 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
 
     /// Reads the next character to be processed
     fn next_char(&mut self) -> Option<char> {
+
+        TRACE(format_args!("## next_char_start\t\t\tidx: {}, len: {}, la: {}", self.current_context().index, self.current_context().length, self.looked_ahead));
+
         if self.looked_ahead > 0 {
             // read from the lookahead
             let offset = self.tables.buffer.len() - self.looked_ahead;
@@ -179,6 +242,8 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
 
             // increment the context
             self.current_context_mut().length += 1;
+
+            TRACE(format_args!("## next_char_end\t\t\tidx: {}, len: {}, la: {}", self.current_context().index, self.current_context().length, self.looked_ahead));
 
             return maybe_c;
         } else {
@@ -192,6 +257,8 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                 // increment the context
                 self.current_context_mut().length += 1;
 
+                TRACE(format_args!("## next_char_end\t\t\tidx: {}, len: {}, la: {}", self.current_context().index, self.current_context().length, self.looked_ahead));
+
                 return maybe_c
             
             } else {
@@ -202,8 +269,12 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
     }
 
     /// set the amount of lookahead
-    fn set_looked_ahead(&mut self, looked_ahead: usize) {
-        self.looked_ahead = looked_ahead;
+    // fn set_looked_ahead(&mut self, looked_ahead: usize) {
+    //     self.looked_ahead = looked_ahead;
+    // }
+
+    fn advance_looked_ahead(&mut self) {
+        self.looked_ahead += 1;
     }
 
     /// Get the buffer context as a string for the token currently being processed
@@ -251,6 +322,107 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
         Extent(self.current_context().start(), self.current_context().end() - self.looked_ahead)
     }
 
+    fn token_location(&self) -> Location {
+        let token_context = match self.temp.last() {
+            Some(context) => context,
+            None =>
+                return Location(self.current_context().line, self.current_context().column)
+                //panic!("No context")
+        };
+        
+        if token_context.length == 0 {
+            // TODO(AR) is this correct?
+            Location(token_context.line, token_context.column - 1)
+        } else {
+            Location(token_context.line, token_context.column)
+        }
+    }
+
+    fn token_extent(&self) -> Extent {
+        // TODO(AR) could be in a current_token_context function?
+        let token_context = match self.temp.last() {
+            Some(context) => context,
+            None =>
+                return Extent(self.current_context().start(), self.current_context().end() - self.looked_ahead)
+            //panic!("No context")
+        };
+
+        // let token_start_index =
+        //     if token_context.length == 0 {
+        //         token_context.index
+        //     } else {
+        //         token_context.index + (token_context.length - 1)
+        //     };
+
+        // let token_start_index =
+        //     if token_context.length == 0 {
+        //         token_context.index - 1   // TODO(AR) is this Correct?
+        //     } else {
+        //         token_context.index + (token_context.length - 1)
+        //     };
+
+        let current_start_index = self.current_context().index;
+        let current_length = self.current_context().length;
+
+        let token_start_index =
+            //IF(AND(B4=0,E4=0, D4=0), 0
+            if current_start_index == 0 && token_context.index == 0 && self.looked_ahead == 0 {
+                0
+            // } else if current_start_index == token_context.index && current_length == 0 && token_context.length == 0 {
+            //     token_context.index  // TODO(AR) is this also correct?
+
+                //IF(F4=0, E4 - 1
+            } else if token_context.length == 0 {
+                token_context.index - 1  + self.looked_ahead // TODO(AR) is this Correct?
+            } else {
+                token_context.index + (token_context.length - 1)
+            };
+
+        let token_end_index =
+            if current_start_index == 0 {
+                current_length - self.looked_ahead
+            } else {
+
+                //IF(AND(B4=E4, C4>F4, D4=0), H4+C4
+                if current_start_index == token_context.index && current_length > token_context.length && self.looked_ahead == 0 {
+                    token_start_index + current_length
+
+                //IF(AND(B4=E4, C4=F4, D4=0), B4+C4
+                } else if current_start_index == token_context.index && current_length == token_context.length && self.looked_ahead == 0 {
+                    current_start_index + current_length
+
+                } else {
+
+                    let token_extent = token_context.index + token_context.length;
+                    let context_extent = current_start_index + current_length;
+                    
+                    // let token_extent = token_context.index + token_context.length - token_context.looked_ahead;
+                    // let context_extent = current_start_index + current_length - self.looked_ahead;
+
+                    // let token_extent = token_context.index + token_context.length - self.looked_ahead;
+                    // let context_extent = current_start_index + current_length - self.looked_ahead;
+
+                    let diff = context_extent - token_extent;
+                    token_start_index + diff
+                }
+            };
+        
+
+        //token_context.index + (token_context.length - 1);
+
+        //TODO(AR) prev
+        // let start_index = token_context.index;
+        // let end_index = if self.current_context().length == 0 { self.current_context().index - 1 } else { self.current_context().index };
+        // let length = (end_index - start_index) + self.looked_ahead; // taken from pop_sub_context
+        // let extent = Extent(start_index, (start_index + length) - self.looked_ahead);  // taken from current_extent i.e. (context.end()) - looked_ahead
+
+        let extent = Extent(token_start_index, token_end_index);
+
+        // println!("NEW Extent: {:?}", extent);
+
+        return extent;
+    }
+
     fn produce_token_with_value<TC, T: Clone>(&mut self, token_context_with_value_fn: fn(TokenContext, T) -> TC, token_fn: fn(TC) -> Token, value: &T) -> Token {
         let token_fn_with_value = |token_context| {
             token_fn(token_context_with_value_fn(token_context, value.clone()))
@@ -274,13 +446,22 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
 
     //fn produce_token(&mut self, token_fn: fn(TokenContext) -> Token) -> Token {
     fn produce_token(&mut self, token_fn: impl Fn(TokenContext) -> Token) -> Token {
-        let extent = self.current_extent();
+        // let extent = self.current_extent();
+
+        //TODO(AR) temp context
+        let extent = self.token_extent();
+
         self.produce_token_extent(token_fn, extent)
     }
 
     fn produce_token_extent(&mut self, token_fn: impl Fn(TokenContext) -> Token, extent: Extent) -> Token {
         let lexer_context = self.current_context();
-        let token_context = TokenContext(extent, Location(lexer_context.line, lexer_context.column));
+        
+        //let token_location = Location(lexer_context.line, lexer_context.column);
+        //TODO(AR) temp context
+        let token_location = self.token_location();
+
+        let token_context = TokenContext(extent, token_location);
         self.produce_token_of(token_fn, token_context)
     }
 
@@ -292,18 +473,27 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
     // fn produce_token_of<TC>(&mut self, token_fn: fn(TC) -> Token, token_context: TC) -> Token {
     fn produce_token_of<TC>(&mut self, token_fn: impl Fn(TC) -> Token, token_context: TC) -> Token {
         self.reset_for_next_token();
-        token_fn(token_context)
+        let token = token_fn(token_context);
+        // println!("PRODUCED: {:?}\n", token);
+        token
     }
 
     fn reset_for_next_token(&mut self) {
+        TRACE(format_args!("## reset_for_next_token_start\t\tidx: {}, len: {}, la: {}", self.current_context().index, self.current_context().length, self.looked_ahead));
         let looked_ahead = self.looked_ahead;
         let lexer_context = self.current_context_mut();
         // bump column number
         // if self.current_context().length > 0 {
-            lexer_context.advance_column(lexer_context.length as u32 - looked_ahead as u32);
+        //     lexer_context.advance_column(lexer_context.length as u32 - looked_ahead as u32);
         // }
+        if lexer_context.length > 0 {
+            lexer_context.advance_column(lexer_context.length as u32 - looked_ahead as u32);
+        }
+
         // reset the buffer context
         lexer_context.reset(looked_ahead);
+
+        TRACE(format_args!("## reset_for_next_token_end\t\tidx: {}, len: {}, la: {}", self.current_context().index, self.current_context().length, self.looked_ahead));
     }
 
     // state functions below...
@@ -316,27 +506,28 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
     //fn start_state(&'a mut self, c: char) -> Option<Token> {
     fn start_state(&mut self, c: char) -> Option<Token> {
         if self.xml_spec.is_whitespace(c as u32) {
-            return self.switch_and_run(Self::whitespace_state, c);
+            return self.switch_and_run_new(Self::whitespace_state, c, true);
         }
 
         // IntegerLiteral or (DecimalLiteral or Double Literal) starting with a digit
         if is_digit(c) {
-            return self.switch_and_run(Self::integer_literal_state, c);
+            return self.switch_and_run_new(Self::integer_literal_state, c, true);
         }
 
         // Decimal Literal or Double Literal starting with a '.'
         if c == '.' {  // TODO(AR) use a constant 
-            return self.switch_and_run(Self::decimal_literal_state, c)
+            return self.switch_and_run_new(Self::decimal_literal_state, c, true)
         }
 
         // StringLiteral
         if c == '"' || c == '\'' {  // TODO(AR) use a constant 
-            return self.switch_and_run(Self::string_literal_state, c)
+            return self.switch_and_run_new(Self::string_literal_state, c, true)
         }
         
         // URIQualifiedName
         if c == 'Q' {
-            return self.switch_and_run(Self::uri_qualified_name_state, c)
+            println!("switch_and_run(uri_qualified_name_state)");
+            return self.switch_and_run_new(Self::uri_qualified_name_state, c, true)
         }
 
         panic!(format!("unknown token: '{}'", c))
@@ -376,7 +567,7 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                 }
 
                 // c1 not whitespace, record that we looked ahead by 1 char
-                self.set_looked_ahead(1);  
+                self.advance_looked_ahead();
             }
             
             // found S
@@ -418,15 +609,26 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
 
                 } else if c1 == '.' {  // TODO(AR) use a constant
                     // switch to DecimalLiteral
-                    return self.switch_and_run(Self::decimal_literal_state, c1);
+                    
+                    return self.switch_and_run_new(Self::decimal_literal_state, c1, false);
+
+                    // TODO(AR) test this alternative approach?
+                    // return match self.switch_and_run(Self::decimal_literal_state, c1) {
+                    //     Some(Token::DecimalLiteral(tc)) =>
+                    //         Some(self.produce_token_with_value(TokenContextWithBigDecimal::new, Token::DecimalLiteral, tc.value())),
+                    //     Some(Token::DoubleLiteral(tc)) =>
+                    //         Some(self.produce_token_with_value(TokenContextWithBigDecimal::new, Token::DoubleLiteral, tc.value())),
+                    //     Some(_) => panic!("decimal_literal_state produced non-decimal result"),
+                    //     None => None
+                    // };
                 
                 } else if c1 == 'e' || c1 == 'E' {  // TODO(AR) use a constant
                     // switch to DoubleLiteral
-                    return self.switch_and_run(Self::double_literal_state, c1);
+                    return self.switch_and_run_new(Self::double_literal_state, c1, false);
                 }
 
                 // c1 not digit, record that we looked ahead by 1 char
-                self.set_looked_ahead(1);  
+                self.advance_looked_ahead();
             }
 
             // found IntegerLiteral
@@ -458,11 +660,11 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
 
                 } else if c1 == 'e' || c1 == 'E' {  // TODO(AR) use a constant
                     // switch to DoubleLiteral
-                    return self.switch_and_run(Self::double_literal_state, c1);
+                    return self.switch_and_run_new(Self::double_literal_state, c1, false);
                 }
 
                 // c1 not digit, record that we looked ahead by 1 char
-                self.set_looked_ahead(1);  
+                self.advance_looked_ahead();
             }
             
             // found DecimalLiteral
@@ -496,7 +698,7 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                 }
 
                 // c1 not digit, record that we looked ahead by 1 char
-                self.set_looked_ahead(1);  
+                self.advance_looked_ahead();
             }
 
             if sign_idx == self.current_context().end() {
@@ -579,15 +781,18 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                     // previous iteration was the end of the string
 
                     // c1 not part of the StringLiteral, record that we looked ahead by 1 char
-                    self.set_looked_ahead(1);
+                    self.advance_looked_ahead();
 
                     // found StringLiteral
 
                     // TODO(AR) store sub_tokens
                     let is_quote = c == '"'; // TODO(AR) use a constant 
                     // ignore start and end quote/apostrophe
-                    let extent = Extent(self.current_context().start() + 1, (self.current_context().end() - self.looked_ahead) - 1);
-                    return Some(self.produce_token_extent_with_value(TokenContextWithStringType::new, Token::StringLiteral, extent, &is_quote));
+                    let extent = self.token_extent();
+                    let short_extent = Extent(extent.0 + 1, extent.1 - 1);
+                    //let short_extent = Extent(self.current_context().start() + 1, (self.current_context().end() - self.looked_ahead) - 1);
+
+                    return Some(self.produce_token_extent_with_value(TokenContextWithStringType::new, Token::StringLiteral, short_extent, &is_quote));
                 }
 
                 // TODO(AR) move to bottom as default!
@@ -604,7 +809,7 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                 // c1 not part of the StringLiteral, record that we looked ahead by 1 char
 
                 //TODO(AR) what to do here?
-                //self.set_looked_ahead(0);
+                //self.advance_looked_ahead();
 
                 // found StringLiteral
 
@@ -759,11 +964,16 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                 }
 
                 // c1 not valid, record that we looked ahead by 1 char
-                self.set_looked_ahead(1);
+                self.advance_looked_ahead();
             }
 
             panic!(format!("invalid CharRef: {}", self.buffer_context()));
         }
+    }
+
+    fn TRACE(&self, msg: &str) {
+        // print!("{}", msg);
+        // TRACE(format_args!("idx: {}, len: {}, la: {}", self.current_context().index, self.current_context().length, self.looked_ahead));
     }
 
     /// Processes a URIQualifiedName.
@@ -772,11 +982,23 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
     /// 
     /// This state starts when `c == 'Q'`.
     fn uri_qualified_name_state(&mut self, c: char) -> Option<Token> {
+        
+        self.TRACE("URIQualifiedName (start)\t\t");
+        
+        //TODO(AR) TEMP CONTEXT
+        let start_index = self.current_context().index;
+
         // switch `context` to a new sub-context
         self.push_sub_context();
+        
+
+        self.TRACE("URIQualifiedName (after-push)\t\t");
 
         // 1. process BracedURILiteral
+        println!("switch_and_run(braced_uri_literal_state)");
         let maybe_token = self.switch_and_run(Self::braced_uri_literal_state, c);  //TODO(AR) may raise error!
+
+        self.TRACE("URIQualifiedName (after-braced)\t\t");
 
         let sub_token1 =
                 if maybe_token.is_some() {
@@ -787,10 +1009,13 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
 
         // TODO(AR) why do we need this?
         // adjust the line column
-        self.current_context_mut().advance_column(1);
+        // self.current_context_mut().advance_column(1);
         
         // 2. process NCName
+        println!("switch_and_run(nc_name_state)");
         let maybe_token = self.switch_and_run(Self::nc_name_state, c);  //TODO(AR) may raise error!
+
+        self.TRACE("URIQualifiedName (after nc-name)\t");
 
         let sub_token2 =
                 if maybe_token.is_some() {
@@ -805,7 +1030,16 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
         // restore outer context
         self.pop_sub_context();
 
+        self.TRACE("URIQualifiedName (after-pop)\t\t");
+
+        //TODO(AR) TEMP CONTEXT
+        // let end_index = if self.current_context().length == 0 { self.current_context().index - 1 } else { self.current_context().index };
+        // let length = (end_index - start_index) + self.looked_ahead; // taken from pop_sub_context
+        // let extent = Extent(start_index, (start_index + length) - self.looked_ahead);  // taken from current_extent i.e. (context.end()) - looked_ahead
+        // return Some(self.produce_token_extent_with_value(TokenContextWithSubTokens::new, Token::URIQualifiedName, extent, &sub_tokens));
         return Some(self.produce_token_with_value(TokenContextWithSubTokens::new, Token::URIQualifiedName, &sub_tokens));
+
+        //return Some(self.produce_token_with_value(TokenContextWithSubTokens::new, Token::URIQualifiedName, &sub_tokens));
     }
 
     /// Processes a BracedURILiteral.
@@ -817,11 +1051,17 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
         let mut iteration = 0_usize;
         let mut sub_tokens = Vec::<Token>::with_capacity(1_usize);
 
+        //TODO(AR) TEMP CONTEXT
+        let start_index = self.current_context().index;
+
         // switch `context` to a new sub-context
-        // let mut braced_uri_literal_context = self.context.clone();
-        // self.context.reset(self.looked_ahead);
+        // self.push_sub_context();
 
         // TODO(AR) what other things can start with a 'Q' -- QName?
+
+        self.TRACE("   BracedURILiteral (start)\t\t");
+
+        // let mut needpop = false;
 
         loop {
             iteration += 1;
@@ -833,6 +1073,13 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
 
                 if iteration == 1 {
                     if c1 == '{' {  // TODO(AR) use a constant
+
+                        // switch `context` to a new sub-context
+                        // self.push_sub_context();  //TODO(AR) should this be here or before the loop?
+                        // needpop = true;
+
+                        self.TRACE("   BracedURILiteral (after-push)\t");
+
                         continue;
                     }
                 
@@ -841,21 +1088,43 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                     // PredefinedEntityRef
                     if c1 == '&' {  // TODO(AR) use a constant
                         // switch to PredefinedEntityRef or CharRef
+
+                        println!("switch_and_run(predefined_entity_ref_state)");
                         let maybe_token = self.switch_and_run(Self::predefined_entity_ref_state, c1);  //TODO(AR) may raise error!
 
-                        // extend `braced_uri_literal_context` to cover the sub-context
-                        // braced_uri_literal_context.length += self.context.index - braced_uri_literal_context.index;
+                        self.TRACE("   BracedURILiteral (after-predef)\t");
 
                         if maybe_token.is_some() {
                             sub_tokens.push(maybe_token.unwrap());
                         } else {
                             panic!(format!("Inavlid Ref within BracedURILiteral: {}", self.buffer_context()));
                         }
+
+                        // TODO(AR) why do we need this?
+                        // adjust the line column
+                        // self.current_context_mut().advance_column(1);
+
                         continue;
                     }
 
                     // [^&{}]... just another character in the literal
                     if c1 != '&' && c1 != '{' && c1 != '}' {  // TODO(AR) use a constant
+
+                        println!("switch_and_run(braced_uri_literal_unamed_literal_state)");
+                        let maybe_token = self.switch_and_run(Self::braced_uri_literal_unamed_literal_state, c1);  //TODO(AR) may raise error!
+
+                        self.TRACE("   BracedURILiteral (after-unlit)\t");
+
+                        if maybe_token.is_some() {
+                            sub_tokens.push(maybe_token.unwrap());
+                        } else {
+                            panic!(format!("Inavlid Ref within BracedURILiteral: {}", self.buffer_context()));
+                        }
+
+                        // TODO(AR) why do we need this?
+                        // adjust the line column
+                        // self.current_context_mut().advance_column(1);
+
                         continue;
                     }
 
@@ -863,20 +1132,65 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                     if c1 == '}' {  // TODO(AR) use a constant
 
                         // found BracedURILiteral
+
+                        // restore outer context
+                        // if needpop {
+                        //     self.pop_sub_context();
+                        //     self.advance_looked_ahead();
+                        //     needpop = false;
+                        //     continue;
+                        // }
+
+                        self.TRACE("   BracedURILiteral (after-pop)\t\t");
+
+                        //TODO(AR) TEMP CONTEXT
+                        // let end_index = if self.current_context().length == 0 { self.current_context().index - 1 } else { self.current_context().index };
+                        // let length = (end_index - start_index) + self.looked_ahead; // taken from pop_sub_context
+                        // let extent = Extent(start_index, (start_index + length) - self.looked_ahead);  // taken from current_extent i.e. (context.end()) - looked_ahead
+                        let extent = self.token_extent();
+                        let short_extent =
+                            // if sub_tokens.is_empty() {
+                            //     Extent(extent.0 + 2, extent.1 - 2)
+                            // } else {
+                                Extent(extent.0 + 2, extent.1 - 1);
+                            // };
+
                         // ignore wrapping Q{}
-                        let extent = Extent(self.current_context().start() + 1, (self.current_context().end() - self.looked_ahead) - 1);
-                        return Some(self.produce_token_extent(Token::BracedURILiteral, extent));  // TODO(AR) store sub-tokens
+                        // let short_extent = Extent(self.current_context().start() + 1, (self.current_context().end() - self.looked_ahead) - 1);
+                        return Some(self.produce_token_extent_with_value(TokenContextWithSubTokens::new, Token::BracedURILiteral, short_extent, &sub_tokens));
                     }
                 }
 
                 // c1 not viable, record that we looked ahead by 1 char
-                self.set_looked_ahead(1);
+                self.advance_looked_ahead();
             }
 
             panic!(format!("invalid BracedURILiteral: {}", self.buffer_context()));
         }
     }
 
+    fn braced_uri_literal_unamed_literal_state(&mut self, _: char) -> Option<Token> {
+
+        self.TRACE("      UnnamedLiteral (start)\t\t");
+
+        loop {
+            let maybe_c1 = self.next_char();
+            if maybe_c1.is_some() {
+                let c1 = maybe_c1.unwrap();
+
+                if c1 != '&' && c1 != '{' && c1 != '}' {  //TODO(AR) use constants
+                    continue;
+                }
+
+                // c1 not viable, record that we looked ahead by 1 char
+                self.advance_looked_ahead();
+            }
+
+            self.TRACE("      UnnamedLiteral (before-produce)\t");
+
+            return Some(self.produce_token(Token::UnnamedLiteral));
+        }
+    }
 
     /// Processes an NCName.
     /// 
@@ -885,6 +1199,8 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
     /// This state starts when `c` is the character before the NCName
     fn nc_name_state(&mut self, _: char) -> Option<Token> {
         let mut iteration = 0_usize;
+
+        self.TRACE("   NCName (start)\t\t\t");
 
         loop {
             iteration += 1;
@@ -902,8 +1218,10 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                     panic!(format!("invalid NCName: {}", self.buffer_context()));
                 }
 
-                self.set_looked_ahead(1);
+                self.advance_looked_ahead();
             }
+
+            self.TRACE("   NCName (before-produce)\t\t");
 
             // found NCName
             return Some(self.produce_token(Token::NCName));
