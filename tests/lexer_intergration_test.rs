@@ -299,6 +299,85 @@ fn test_string_literal() {
         token_l(Token::S, "\n", Extent(17, 18), Location(2, 10)),
     ];
     assert_eq!(actual, expected);
+
+    let actual = lex_no_ws("\t'Adam&lt;'\n\t'&gt;Retter'\n", &mut tables);
+    let expected = vec![
+        token_s(Token::StringLiteral, "Adam&lt;", false, Extent(2, 10), Location(1, 2)),
+        token_s(Token::StringLiteral, "&gt;Retter", false, Extent(14, 24), Location(2, 2)),
+    ];
+    assert_eq!(actual, expected);
+
+    let actual = lex("\t'Adam&lt;'\n\t'&gt;Retter'\n", &mut tables);
+    let expected = vec![
+        token_l(Token::S, "\t", Extent(0, 1), Location(1, 1)),
+        token_s(Token::StringLiteral, "Adam&lt;", false, Extent(2, 10), Location(1, 2)),
+        token_l(Token::S, "\n\t", Extent(11, 13), Location(1, 12)),
+        token_s(Token::StringLiteral, "&gt;Retter", false, Extent(14, 24), Location(2, 2)),
+        token_l(Token::S, "\n", Extent(25, 26), Location(2, 14)),
+    ];
+    assert_eq!(actual, expected);
+
+    let actual = lex_no_ws("\t'Adam&#160;'\n\t'&#170;Retter'\n", &mut tables);
+    let expected = vec![
+        token_s(Token::StringLiteral, "Adam&#160;", false, Extent(2, 12), Location(1, 2)),
+        token_s(Token::StringLiteral, "&#170;Retter", false, Extent(16, 28), Location(2, 2)),
+    ];
+    assert_eq!(actual, expected);
+
+    let actual = lex("\t'Adam&#160;'\n\t'&#170;Retter'\n", &mut tables);
+    let expected = vec![
+        token_l(Token::S, "\t", Extent(0, 1), Location(1, 1)),
+        token_s(Token::StringLiteral, "Adam&#160;", false, Extent(2, 12), Location(1, 2)),
+        token_l(Token::S, "\n\t", Extent(13, 15), Location(1, 14)),
+        token_s(Token::StringLiteral, "&#170;Retter", false, Extent(16, 28), Location(2, 2)),
+        token_l(Token::S, "\n", Extent(29, 30), Location(2, 16)),
+    ];
+    assert_eq!(actual, expected);
+
+    let actual = lex_no_ws("\t'Adam&#xa0;'\n\t'&#xaa;Retter'\n", &mut tables);
+    let expected = vec![
+        token_s(Token::StringLiteral, "Adam&#xa0;", false, Extent(2, 12), Location(1, 2)),
+        token_s(Token::StringLiteral, "&#xaa;Retter", false, Extent(16, 28), Location(2, 2)),
+    ];
+    assert_eq!(actual, expected);
+
+    let actual = lex("\t'Adam&#xa0;'\n\t'&#xaa;Retter'\n", &mut tables);
+    let expected = vec![
+        token_l(Token::S, "\t", Extent(0, 1), Location(1, 1)),
+        token_s(Token::StringLiteral, "Adam&#xa0;", false, Extent(2, 12), Location(1, 2)),
+        token_l(Token::S, "\n\t", Extent(13, 15), Location(1, 14)),
+        token_s(Token::StringLiteral, "&#xaa;Retter", false, Extent(16, 28), Location(2, 2)),
+        token_l(Token::S, "\n", Extent(29, 30), Location(2, 16)),
+    ];
+    assert_eq!(actual, expected);
+
+    let actual = lex_no_ws("\t'Adam&#xA0;'\n\t'&#xAA;Retter'\n", &mut tables);
+    let expected = vec![
+        token_s(Token::StringLiteral, "Adam&#xA0;", false, Extent(2, 12), Location(1, 2)),
+        token_s(Token::StringLiteral, "&#xAA;Retter", false, Extent(16, 28), Location(2, 2)),
+    ];
+    assert_eq!(actual, expected);
+
+    let actual = lex("\t'Adam&#xA0;'\n\t'&#xAA;Retter'\n", &mut tables);
+    let expected = vec![
+        token_l(Token::S, "\t", Extent(0, 1), Location(1, 1)),
+        token_s(Token::StringLiteral, "Adam&#xA0;", false, Extent(2, 12), Location(1, 2)),
+        token_l(Token::S, "\n\t", Extent(13, 15), Location(1, 14)),
+        token_s(Token::StringLiteral, "&#xAA;Retter", false, Extent(16, 28), Location(2, 2)),
+        token_l(Token::S, "\n", Extent(29, 30), Location(2, 16)),
+    ];
+    assert_eq!(actual, expected);
+
+
+//TODO(AR) rewrite StringLiteral so that it is closer to URIBracedLiteral and has sub-tokens
+
+    // TODO(AR) string literal tests with EscapeQuot
+
+    // TODO(AR) string literal tests without Quot inside "
+
+    // TODO(AR) string literal tests with EscapeApos
+
+    // TODO(AR) string literal tests without Apos inside '
 }
 
 #[test]

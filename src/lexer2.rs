@@ -478,9 +478,10 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
     fn string_literal_state(&mut self, c: char) -> Option<Token> {
         let quote_mark = c;
 
-        //TODO(AR) need to fix and reinstate the sub-tokens stuff 
+        // make a copy of the context
+        let start_context = self.context.clone();
 
-        // let mut sub_tokens = Vec::<Token>::with_capacity(1_usize);  // assume that it is likely that most string literals have just one string run within them!
+        let mut sub_tokens = Vec::<Token>::with_capacity(1_usize);  // assume that it is likely that most string literals have just one string run within them!
 
         // switch `context` to a new sub-context
         // let mut string_context = self.context.clone();
@@ -499,14 +500,11 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                     // switch to PredefinedEntityRef or CharRef
                     let maybe_token = self.switch_and_run(Self::predefined_entity_ref_state, c1);  //TODO(AR) may raise error!
 
-                    // extend `string_context` to cover the sub-context
-                    // string_context.length += self.context.index - string_context.index;
-
-                    // if maybe_token.is_some() {
-                    //     sub_tokens.push(maybe_token.unwrap());
-                    // } else {
-                    //     panic!(format!("Inavlid Ref within StringLiteral: {}", self.token_context_full()));
-                    // }
+                    if maybe_token.is_some() {
+                        sub_tokens.push(maybe_token.unwrap());
+                    } else {
+                        panic!(format!("Inavlid Ref within StringLiteral: {}", self.buffer_context()));
+                    }
                     continue;
                 }
 
@@ -544,12 +542,19 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                     // TODO(AR) store sub_tokens
                     let is_quote = c == '"'; // TODO(AR) use a constant 
 
-                    let mut short_extent = self.current_extent();
                     // ignore start and end quote/apostrophe
-                    short_extent.0 += 1;
-                    short_extent.1 -= 1;
+                    let short_extent = Extent(start_context.end_ex(), self.current_extent().1 - 1);
 
-                    return Some(self.produce_token_extent_with_value(TokenContextWithStringType::new, Token::StringLiteral, short_extent, &is_quote));
+                    // also ignore and end quote/apostrophe on the first sub-token's column
+                    let location = Location(start_context.line, start_context.column);
+                    if !sub_tokens.is_empty() {
+                        let first_sub_token = &mut sub_tokens[0];
+                        if start_context.line == self.context.line {
+                            first_sub_token.location_mut().1 + 1;
+                        }
+                    }
+
+                    return Some(self.produce_token_extent_location_with_value(TokenContextWithStringType::new, Token::StringLiteral, short_extent, location, &is_quote));
                 }
 
                 // TODO(AR) move to bottom as default!
@@ -572,12 +577,21 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
 
                 // TODO(AR) store sub_tokens
                 let is_quote = c == '"'; // TODO(AR) use a constant 
-                
-                let mut short_extent = self.current_extent();
+
                 // ignore start and end quote/apostrophe
-                short_extent.0 += 1;
-                short_extent.1 -= 1;
-                return Some(self.produce_token_extent_with_value(TokenContextWithStringType::new, Token::StringLiteral, short_extent, &is_quote));
+                let short_extent = Extent(start_context.end_ex(), self.current_extent().1 - 1);
+
+                // also ignore and end quote/apostrophe on the first sub-token's column
+                let location = Location(start_context.line, start_context.column);
+                if !sub_tokens.is_empty() {
+                    let first_sub_token = &mut sub_tokens[0];
+                    if start_context.line == self.context.line {
+                        first_sub_token.location_mut().1 + 1;
+                    }
+                }
+
+                return Some(self.produce_token_extent_location_with_value(TokenContextWithStringType::new, Token::StringLiteral, short_extent, location, &is_quote));
+
             } else {
                 break;  // TODO(AR) should we instead raise an error here?
             }
@@ -853,9 +867,9 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                         let mut short_extent = Extent(start_context.index, self.current_extent().1);
                         short_extent.0 += 2;
                         short_extent.1 -= 1;
-                        let location = Location(start_context.line, start_context.column);
 
                         // also ignore wrapping Q{} on the first sub-token's column
+                        let location = Location(start_context.line, start_context.column);
                         if !sub_tokens.is_empty() {
                             let first_sub_token = &mut sub_tokens[0];
                         //     first_sub_token.extent_mut().0 += 2;
