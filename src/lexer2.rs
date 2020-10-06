@@ -598,7 +598,7 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
 
         //TODO(AR) write a loop {} based variant of this function to see if it would be simpler!
 
-        //TODO(AR) TEMP CONTEXT
+        // make a copy of the context
         let start_context = self.context.clone();
 
         let maybe_c1 = self.next_char();
@@ -620,7 +620,7 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                 if (c1 == 'l' || c1 == 'g') && c2 == 't' && c3 == ';' {
                     // consumed: lt or gt
                     
-                    let extent = Extent(start_context.index, self.current_extent().1);
+                    let extent = Extent(start_context.end_ex() - 1, self.current_extent().1);
                     let location = Location(start_context.line, start_context.column);
 
                     return Some(self.produce_token_extent_location(Token::PredefinedEntityRef, extent, location));  //TODO(AR) store in symbol table that this is a lt or gt
@@ -632,7 +632,7 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                         let maybe_c4 = self.next_char();
                         if maybe_c4.is_some() && maybe_c4.unwrap() == ';' {
                             
-                            let extent = Extent(start_context.index, self.current_extent().1);
+                            let extent = Extent(start_context.end_ex() - 1, self.current_extent().1);
                             let location = Location(start_context.line, start_context.column);
 
                             return Some(self.produce_token_extent_location(Token::PredefinedEntityRef, extent, location));  //TODO(AR) store in symbol table that this is an amp
@@ -649,7 +649,7 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
 
                             if c4 == 's' && c5 == ';' {
                                 // consumed: apos
-                                let extent = Extent(start_context.index, self.current_extent().1);
+                                let extent = Extent(start_context.end_ex() - 1, self.current_extent().1);
                                 let location = Location(start_context.line, start_context.column);
 
                                 return Some(self.produce_token_extent_location(Token::PredefinedEntityRef, extent, location));  //TODO(AR) store in symbol table that this is an apos
@@ -669,7 +669,7 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                         if c4 == 't' && c5 == ';' {
                             // consumed: quot
                             
-                            let extent = Extent(start_context.index, self.current_extent().1);
+                            let extent = Extent(start_context.end_ex() - 1, self.current_extent().1);
                             let location = Location(start_context.line, start_context.column);
 
                             return Some(self.produce_token_extent_location(Token::PredefinedEntityRef, extent, location));  //TODO(AR) store in symbol table that this is a quot
@@ -853,11 +853,11 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                         short_extent.1 -= 1;
                         let location = Location(start_context.line, start_context.column);
 
-                        // also ignore wrapping Q{} on the first sub-token
+                        // also ignore wrapping Q{} on the first sub-token's column
                         if !sub_tokens.is_empty() {
                             let first_sub_token = &mut sub_tokens[0];
-                            first_sub_token.extent_mut().0 += 2;
-                            //first_sub_token.extent_mut()..1 -= 1;  // we will always have look_ahead = 1 here so we don't need to - 1
+                        //     first_sub_token.extent_mut().0 += 2;
+                        //     //first_sub_token.extent_mut()..1 -= 1;  // we will always have look_ahead = 1 here so we don't need to - 1
                             if start_context.line == self.context.line {
                                 first_sub_token.location_mut().1 += 2;
                             }
@@ -877,7 +877,7 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
 
     fn braced_uri_literal_unamed_literal_state(&mut self, _: char) -> Option<Token> {
         // save the current context
-        // let start_context = self.context.clone();
+        let start_context = self.context.clone();
 
         loop {
             let maybe_c1 = self.next_char();
@@ -892,10 +892,10 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                 self.advance_looked_ahead();
             }
 
-            // let extent = Extent(start_context.index, self.current_extent().1);
-            // let location = Location(start_context.line, start_context.column);
+            let extent = Extent(start_context.end_ex() - 1, self.current_extent().1);
+            let location = Location(start_context.line, start_context.column);
 
-            return Some(self.produce_token(Token::UnnamedLiteral));
+            return Some(self.produce_token_extent_location(Token::UnnamedLiteral, extent, location));
         }
     }
 
