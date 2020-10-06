@@ -877,7 +877,7 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
 
     fn braced_uri_literal_unamed_literal_state(&mut self, _: char) -> Option<Token> {
         // save the current context
-        let start_context = self.context.clone();
+        // let start_context = self.context.clone();
 
         loop {
             let maybe_c1 = self.next_char();
@@ -892,10 +892,10 @@ impl <'tbl, XS: XmlSpecification, I: Iterator<Item = char>> Lexer<'tbl, XS, I> {
                 self.advance_looked_ahead();
             }
 
-            let extent = Extent(start_context.index, self.current_extent().1);
-            let location = Location(start_context.line, start_context.column);
+            // let extent = Extent(start_context.index, self.current_extent().1);
+            // let location = Location(start_context.line, start_context.column);
 
-            return Some(self.produce_token_extent_location(Token::UnnamedLiteral, extent, location));
+            return Some(self.produce_token(Token::UnnamedLiteral));
         }
     }
 
